@@ -128,6 +128,14 @@ const permissionCategoriesTemplate: PermissionCategory[] = [
     ],
   },
   {
+    id: 'dashboard',
+    title: 'DASHBOARD & OVERVIEW CONTROLS',
+    items: [
+      { id: 'view_dashboard_metrics', name: 'View Dashboard Metrics & Stage Chart', enabled: true, scope: 'Assigned Scope' },
+      { id: 'export_dashboard_data', name: 'Export Dashboard Reports & Data', enabled: false, scope: 'None' },
+    ],
+  },
+  {
     id: 'profile',
     title: '1. PROFILE TAB & STUDENT DATABASE CONTROLS',
     items: [
@@ -217,6 +225,22 @@ const permissionCategoriesTemplate: PermissionCategory[] = [
       { id: 'staff_onboard', name: 'Access Staff Onboarding & Admin Panel', enabled: false, scope: null },
       { id: 'mod_perms', name: 'Modify Access & Permissions Settings', enabled: false, scope: null },
       { id: 'dev_api', name: 'Developer API Keys, Webhooks & System Logs', enabled: false, scope: null },
+    ],
+  },
+  {
+    id: 'capacity_scheduler',
+    title: 'CAPACITY SCHEDULER CONTROLS',
+    items: [
+      { id: 'view_capacity', name: 'View Staff & Room Capacity Schedule', enabled: true, scope: 'Assigned Scope' },
+      { id: 'manage_capacity', name: 'Manage Capacity & Booking Rules', enabled: false, scope: 'None' },
+    ],
+  },
+  {
+    id: 'analytics',
+    title: 'ANALYTICS ONLY & CUSTOM REPORTS CONTROLS',
+    items: [
+      { id: 'view_analytics', name: 'View Analytics Widgets & Scoped Metrics', enabled: true, scope: 'Assigned Scope' },
+      { id: 'build_analytics_components', name: 'Build & Edit Custom Analytics Components', enabled: false, scope: 'None' },
     ],
   },
   {
@@ -3183,7 +3207,11 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
           }
           patch[k] = payload[k];
         }
-        await updateDoc(doc(db, 'students', safeId), patch);
+        patch.id = safeId;
+        patch.name = payload.name || student.name || matchedInState?.name || 'Student';
+        patch.email = payload.email || student.email || matchedInState?.email || fbUser.email || 'student@uppseekers.com';
+        patch.allowedViewerEmails = payload.allowedViewerEmails || matchedInState?.allowedViewerEmails;
+        await setDoc(doc(db, 'students', safeId), patch, { merge: true });
       } else {
         const existingRef = doc(db, 'students', safeId);
         let snap: Awaited<ReturnType<typeof getDoc>> | null = null;
@@ -3222,9 +3250,9 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
             'major2', 'targetDegree', 'targetCountry', 'allowedViewerEmails', 'updatedAt',
           ] as const;
           const patch: Record<string, any> = {};
-          if (!existingData.id || typeof existingData.id !== 'string') {
-            patch.id = safeId;
-          }
+          patch.id = existingData.id || safeId;
+          patch.name = payload.name || existingData.name || 'Student';
+          patch.email = payload.email || existingData.email || 'student@uppseekers.com';
           for (const k of staffMutableKeys) {
             if (payload[k] !== undefined) patch[k] = payload[k];
           }

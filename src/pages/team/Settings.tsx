@@ -1040,13 +1040,16 @@ export default function TeamSettings() {
 
              {currentCategoryData.filter(category => category.id !== 'tab_visibility').map((category, index) => {
                const categoryToTabMap: Record<string, { tabId: string; label: string }> = {
+                 dashboard: { tabId: 'tab_dashboard', label: 'Dashboard Tab' },
                  profile: { tabId: 'tab_users', label: 'Student Database Tab' },
                  schedule: { tabId: 'tab_scheduler', label: 'Class Scheduler Tab' },
+                 capacity_scheduler: { tabId: 'tab_capacity_scheduler', label: 'Capacity Scheduler Tab' },
                  batch: { tabId: 'tab_batches', label: 'Batches & Cohorts Tab' },
                  shortlist: { tabId: 'tab_universities', label: 'Universities Tab' },
                  vault: { tabId: 'tab_vault', label: 'Document Center Tab' },
                  tasks: { tabId: 'tab_evaluator', label: 'Assignment Evaluator Tab' },
                  reports: { tabId: 'tab_reports', label: 'Reports Tab' },
+                 analytics: { tabId: 'tab_analytics', label: 'Analytics Only Tab' },
                  launchpad: { tabId: 'tab_launchpad', label: 'Launchpad Tab' },
                  admin: { tabId: 'tab_settings', label: 'Admin Settings Tab' },
                };

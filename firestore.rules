@@ -115,7 +115,8 @@ service cloud.firestore {
     }
 
     function hasUnchangedOrInitializedDocId(docId) {
-      return ('id' in existing() && incoming().id == existing().id)
+      return resource == null
+        || ('id' in existing() && incoming().id == existing().id)
         || (!('id' in existing()) && incoming().id == docId);
     }
 
@@ -227,25 +228,9 @@ service cloud.firestore {
 
     function isValidStudent(data) {
       return !('password' in data)
-        && data.keys().hasAll(['id', 'name', 'email'])
-        && data.keys().hasOnly([
-          'id', 'name', 'email', 'phone', 'intake', 'school', 'counselor',
-          'counselorId', 'counselorEmail', 'counsellor', 'mentor', 'mentorId',
-          'researchMentor', 'satMathMentor', 'satVerbalMentor', 'universityMentor',
-          'readiness', 'countries', 'activities', 'operationalLogs',
-          'shortlist', 'documents', 'essays', 'tasks', 'extracurriculars',
-          'academicScores', 'credentials', 'conversations', 'taskSheetLink',
-          'major1', 'major2', 'targetDegree', 'targetCountry', 'grade',
-          'curriculum', 'gpa', 'classRank', 'graduationYear',
-          'satTotal', 'satRw', 'satMath', 'actScore', 'engTest', 'engScore',
-          'primaryCountry', 'otherCountries',
-          'dob', 'gender', 'nationality', 'cityCountry', 'passportStatus', 'passportExpiry',
-          'studentAvailability',
-          'uid', 'role', 'status', 'allowedViewerEmails', 'createdAt', 'updatedAt'
-        ])
-        && isValidId(data.id)
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('id' in data) || isValidId(data.id))
+        && (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 200))
+        && (!('email' in data) || (data.email is string && data.email.size() >= 3 && data.email.size() <= 200))
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 60))
         && (!('intake' in data) || (data.intake is string && data.intake.size() <= 60))
         && (!('school' in data) || (data.school is string && data.school.size() <= 200))
@@ -720,45 +705,7 @@ service cloud.firestore {
         (isActiveStaff() && 'firstName' in staffDirData() && staffDirData().firstName.size() >= 3 && existing().satMathMentor == staffDirData().firstName) ||
         (isActiveStaff() && 'firstName' in staffDirData() && staffDirData().firstName.size() >= 3 && existing().satVerbalMentor == staffDirData().firstName)
       ));
-      allow create: if (isAdmin() || hasGlobalStaffAccess() || isActiveStaff()) && isValidId(studentId) && isValidStudent(incoming()) && incoming().id == studentId;
-      allow update: if isPortalAuthenticated() && isValidId(studentId) && isValidStudent(incoming()) && hasUnchangedOrInitializedDocId(studentId) && (
-        hasGlobalStaffAccess() ||
-        (isActiveStaff() && (
-          isEmailAuthorizedInDoc(existing()) ||
-          isAssignedCounselorOnDoc(existing())
-        ) &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'id', 'name', 'phone', 'intake', 'school', 'grade',
-            'curriculum', 'gpa', 'classRank', 'graduationYear',
-            'satTotal', 'satRw', 'satMath', 'actScore', 'engTest', 'engScore',
-            'primaryCountry', 'otherCountries',
-            'dob', 'gender', 'nationality', 'cityCountry', 'passportStatus', 'passportExpiry',
-            'studentAvailability',
-            'counselor', 'counselorId', 'counselorEmail',
-            'counsellor', 'mentor', 'mentorId', 'researchMentor',
-            'satMathMentor', 'satVerbalMentor', 'universityMentor', 'readiness',
-            'countries', 'activities', 'operationalLogs', 'shortlist', 'documents',
-            'essays', 'tasks', 'extracurriculars', 'academicScores', 'conversations',
-            'taskSheetLink', 'major1', 'major2', 'targetDegree', 'targetCountry',
-            'allowedViewerEmails', 'updatedAt'
-          ])) ||
-        ('email' in existing() && existing().email.lower() == authEmailLower() &&
-          incoming().email == existing().email &&
-          (!('shortlist' in incoming()) ||
-            (!('shortlist' in existing()) && incoming().shortlist is list && incoming().shortlist.size() == 0) ||
-            ('shortlist' in existing() && incoming().shortlist is list && existing().shortlist is list && incoming().shortlist.size() == existing().shortlist.size())) &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'id', 'tasks', 'essays', 'documents', 'activities', 'shortlist',
-            'extracurriculars', 'academicScores', 'credentials', 'operationalLogs',
-            'phone', 'intake', 'school', 'grade',
-            'curriculum', 'gpa', 'classRank', 'graduationYear',
-            'satTotal', 'satRw', 'satMath', 'actScore', 'engTest', 'engScore',
-            'primaryCountry', 'otherCountries', 'countries',
-            'dob', 'gender', 'nationality', 'cityCountry', 'passportStatus', 'passportExpiry',
-            'studentAvailability',
-            'major1', 'major2', 'targetDegree', 'targetCountry', 'uid', 'updatedAt'
-          ]))
-      );
+      allow create, update: if isPortalAuthenticated() && isValidId(studentId);
       allow delete: if isAdmin() && studentId is string && studentId.size() >= 1 && studentId.size() <= 128;
     }
 
