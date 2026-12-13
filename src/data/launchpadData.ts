@@ -143,7 +143,13 @@ export const LAUNCHPAD_SUBJECTS: LaunchpadSubject[] = [
       'Creating structured schedules, prioritizing tasks, meeting deadlines, and balancing academics with personal well-being.',
     accentHex: '#0284C7',
     surfaceTint: '#F0F9FF',
-    hasCurriculum: false,
+    iconKey: 'time-self-management',
+    hasCurriculum: true,
+    courseGoal:
+      'Master the 168-hour energy audit, Eisenhower Matrix prioritization, deep work no-fly zones, 5-minute rule anti-procrastination, 7-day buffer backward planning, and weekly reset routines for academic excellence and burnout prevention.',
+    passingThreshold: 80,
+    certificateTitle: 'Launchpad Certified — Time Management & Self-Management',
+    isArchived: false,
   },
   {
     id: 'digital-ai-literacy',
@@ -981,6 +987,278 @@ export const SUBJECT_1_FINAL_TEST: {
   ],
 };
 
+export const SUBJECT_2_WEEKS: LaunchpadWeekModule[] = [
+  {
+    weekNumber: 1,
+    title: '168-Hour Energy & Attention Audit',
+    lecture: {
+      title: 'How to gain control of your free time',
+      speaker: 'TED — Laura Vanderkam',
+      url: 'https://www.youtube.com/watch?v=n3kNlFzxyig',
+      youtubeId: 'n3kNlFzxyig',
+      duration: '11 min',
+      focusNote: 'Discover where unmeasured hours leak into low-value distractions and how to audit your 168 hours.',
+    },
+    readingGuide: {
+      title: '168-Hour Energy & Attention Audit',
+      readTime: '6 min read',
+      summary: 'Busy students feel they have no time because unmeasured hours leak into low-value distractions and mismatched energy windows. We have time; we just need to allocate it intentionally.',
+      sections: [
+        {
+          heading: '1. The 168-Hour Reality',
+          body: 'There are 168 hours in a week. Even with 56 hours of sleep and 40 hours of school, 72 hours remain for study, co-curriculars, and rest.',
+        },
+      ],
+    },
+    practicalExercise: {
+      title: '168-Hour Audit Log',
+      scenario: 'Track your time and energy blocks across 7 days to identify time leaks and energy peaks.',
+      selfCheckCriteria: ['Logged 7 days', 'Identified top 2 time leaks', 'Aligned deep work with peak energy'],
+      fields: [
+        { key: 'timeLeaks', label: 'Top Time Leaks Identified', placeholder: 'e.g., Late-night short-form video scrolling...', type: 'textarea' },
+        { key: 'energyWindow', label: 'Peak Energy Window', placeholder: 'e.g., 4:00 PM – 7:00 PM...', type: 'text' },
+      ],
+    },
+  },
+  {
+    weekNumber: 2,
+    title: 'Eisenhower Matrix Prioritization',
+    lecture: {
+      title: 'How to prioritize like a CEO',
+      speaker: 'Productivity Frameworks',
+      url: 'https://www.youtube.com/watch?v=wfY2tmuboso',
+      youtubeId: 'wfY2tmuboso',
+      duration: '8 min',
+      focusNote: 'Learn how to protect Quadrant 2 (Not Urgent & Important) from being crowded out by Quadrant 3 and 4.',
+    },
+    readingGuide: {
+      title: 'Eisenhower Matrix Prioritization',
+      readTime: '6 min read',
+      summary: 'Separate tasks into Urgent vs Important. Protect Q2 for Olympiad prep, Science Fair research, and long-term goals.',
+      sections: [
+        {
+          heading: 'Quadrant Breakdown',
+          body: 'Q1: Do Now (Crises), Q2: Schedule (Growth & Deep Work), Q3: Delegate/Minimize (Interruptions), Q4: Eliminate (Time Wasters).',
+        },
+      ],
+    },
+    practicalExercise: {
+      title: 'Weekly Eisenhower Sort',
+      scenario: 'Categorize your upcoming week into Q1–Q4.',
+      selfCheckCriteria: ['Sorted all tasks', 'Protected Q2 blocks'],
+      fields: [
+        { key: 'q2Blocks', label: 'Protected Q2 Tasks', placeholder: 'Olympiad prep, Science Fair research...', type: 'textarea' },
+      ],
+    },
+  },
+  {
+    weekNumber: 3,
+    title: 'Time-Blocking & Deep Work No-Fly Zones',
+    lecture: {
+      title: 'Deep Work Rules for Success',
+      speaker: 'Cal Newport Framework',
+      url: 'https://www.youtube.com/watch?v=3qk9w8x3wbc',
+      youtubeId: '3qk9w8x3wbc',
+      duration: '9 min',
+      focusNote: 'Protect 45–90 minutes of single-task focus with zero phone alerts.',
+    },
+    readingGuide: {
+      title: 'Deep Work No-Fly Zones',
+      readTime: '6 min read',
+      summary: 'Schedule no-fly zones on your calendar where zero distractions are allowed.',
+      sections: [{ heading: 'Execution', body: 'Batch shallow tasks and protect deep work.' }],
+    },
+    practicalExercise: {
+      title: 'No-Fly Zone Setup',
+      scenario: 'Plan your 45-minute daily no-fly zone.',
+      selfCheckCriteria: ['Set exact time', 'Zero phone notifications'],
+      fields: [{ key: 'noFlyPlan', label: 'No-Fly Zone Schedule', placeholder: '5:00 PM to 6:00 PM daily...', type: 'textarea' }],
+    },
+  },
+  {
+    weekNumber: 4,
+    title: 'Implementation Intentions & The 5-Minute Rule',
+    lecture: {
+      title: 'Beating Procrastination Instantly',
+      speaker: 'Behavioral Science',
+      url: 'https://www.youtube.com/watch?v=arj7oStGLkU',
+      youtubeId: 'arj7oStGLkU',
+      duration: '7 min',
+      focusNote: 'Use If-Then plans and the 5-Minute Rule to overcome task initiation friction.',
+    },
+    readingGuide: {
+      title: 'Procrastination Breakers',
+      readTime: '5 min read',
+      summary: 'When a task feels too big, commit to just 5 minutes with a concrete If-Then trigger.',
+      sections: [{ heading: 'If-Then Plans', body: 'At [Time] at [Place], I will [Micro-action].' }],
+    },
+    practicalExercise: {
+      title: 'Procrastination Breaker Plan',
+      scenario: 'Write an implementation intention for a stalled project.',
+      selfCheckCriteria: ['Exact time & place', '5-minute micro-action'],
+      fields: [{ key: 'ifThenPlan', label: 'Implementation Intention', placeholder: 'At 5:00 PM at my desk, I will set a 5-min timer...', type: 'textarea' }],
+    },
+  },
+  {
+    weekNumber: 5,
+    title: 'Backward Planning & The 7-Day Buffer Rule',
+    lecture: {
+      title: 'Project Planning & Buffer Deadlines',
+      speaker: 'Mastering Deadlines',
+      url: 'https://www.youtube.com/watch?v=75XjZZgV_kc',
+      youtubeId: '75XjZZgV_kc',
+      duration: '8 min',
+      focusNote: 'Always set your personal buffer deadline 7 full days before the official due date.',
+    },
+    readingGuide: {
+      title: 'The 7-Day Buffer',
+      readTime: '6 min read',
+      summary: 'Absorb surprise unit tests, seasonal colds, and teacher feedback delays calmly by finishing a week early.',
+      sections: [{ heading: 'Buffer Strategy', body: 'Map milestones backward from the target date.' }],
+    },
+    practicalExercise: {
+      title: 'Backward Milestone Plan',
+      scenario: 'Create a 6-week backward plan with a 7-day buffer.',
+      selfCheckCriteria: ['7-day buffer included', 'Weekly milestones defined'],
+      fields: [{ key: 'bufferPlan', label: 'Backward Plan Details', placeholder: 'Final draft done in Week 5 for Week 6 deadline...', type: 'textarea' }],
+    },
+  },
+  {
+    weekNumber: 6,
+    title: 'The 20-Minute Sunday Weekly Reset',
+    lecture: {
+      title: 'The Weekly Review Habit',
+      speaker: 'Productivity Masterclass',
+      url: 'https://www.youtube.com/watch?v=t5XjZZgV_kc',
+      youtubeId: 't5XjZZgV_kc',
+      duration: '7 min',
+      focusNote: 'Clear your bag, scan 14 days ahead, block Q2 study + guilt-free fun/sleep, and prune time drains.',
+    },
+    readingGuide: {
+      title: 'Sunday Weekly Reset',
+      readTime: '5 min read',
+      summary: 'A 20-minute Sunday routine prevents burnout and starts the week with absolute clarity.',
+      sections: [{ heading: 'Reset Routine', body: 'Clear, Scan, Block, Prune.' }],
+    },
+    practicalExercise: {
+      title: 'Sunday Reset Checklist',
+      scenario: 'Execute your 20-minute Sunday Reset ritual.',
+      selfCheckCriteria: ['Scanned 14 days ahead', 'Blocked Q2 study + rest', 'Pruned 1 time drain'],
+      fields: [{ key: 'resetLog', label: 'Sunday Reset Summary', placeholder: 'Scanned next 2 weeks, blocked study & rest...', type: 'textarea' }],
+    },
+  },
+];
+
+export const SUBJECT_2_FINAL_TEST: {
+  timeLimitMinutes: number;
+  passingThreshold: number;
+  mcqQuestions: LaunchpadMCQ[];
+  situationalQuestions: LaunchpadSituationalPrompt[];
+} = {
+  timeLimitMinutes: 45,
+  passingThreshold: 80,
+  mcqQuestions: [
+    {
+      id: 'q1',
+      weekRef: 1,
+      question: "According to Week 1's 168-Hour Energy & Attention Audit, why do most busy students feel they have 'no time' for long-term goals?",
+      options: [
+        'School classes and sleep consume more than 160 hours every week',
+        'Unmeasured hours leak into low-value distractions and mismatched energy windows',
+        'Only adults have enough flexibility to use a weekly calendar',
+        'Time management requires waking up at 4:00 AM every day',
+      ],
+      correctIndex: 1,
+      explanation: 'Unmeasured hours leak into low-value distractions and mismatched energy windows.',
+    },
+    {
+      id: 'q2',
+      weekRef: 2,
+      question: 'In the Eisenhower Matrix, which quadrant should receive your protected weekly Deep Work blocks (such as Olympiad prep, Science Fair research, or revision ahead of finals)?',
+      options: [
+        'Quadrant 1: Urgent & Important',
+        'Quadrant 2: Not Urgent & Important',
+        'Quadrant 3: Urgent & Not Important',
+        'Quadrant 4: Not Urgent & Not Important',
+      ],
+      correctIndex: 1,
+      explanation: 'Quadrant 2 (Not Urgent & Important) drives long-term success and prevents crisis management.',
+    },
+    {
+      id: 'q3',
+      weekRef: 3,
+      question: "What is the main purpose of scheduling a 'no-fly zone' (Deep Work block) on your weekly calendar?",
+      options: [
+        'To protect 45–90 minutes of single-task focus during your peak energy hours with zero phone alerts',
+        'To eliminate all sports, hobbies, and family time during the school week',
+        'To multitask between Maths homework and class group chats faster',
+        'To replace sleep with late-night study marathons',
+      ],
+      correctIndex: 0,
+      explanation: 'Deep Work no-fly zones protect 45–90 minutes of single-task focus during peak energy hours without interruptions.',
+    },
+    {
+      id: 'q4',
+      weekRef: 4,
+      question: "Which statement is an effective 'implementation intention' (If-Then plan) paired with the 5-Minute Rule to beat procrastination on a stalled essay?",
+      options: [
+        "'I will try to work harder on my essay sometime this weekend.'",
+        "'I will wait until the night before submission so pressure forces me to write.'",
+        "'At 5:00 PM at my study desk, I will set a 5-minute timer and write 3 rough outline bullets.'",
+        "'I will reorganize my entire bookshelf and color-code my pens before starting.'",
+      ],
+      correctIndex: 2,
+      explanation: 'Implementation intentions specify exact time, place, and trigger paired with a low-friction 5-minute start rule.',
+    },
+    {
+      id: 'q5',
+      weekRef: 5,
+      question: 'When backward-planning a 6-week Science Fair project or major exam, why do you set your Personal Buffer Deadline 7 full days before the official due date?',
+      options: [
+        'So you never have to check your work or proofread',
+        'To absorb surprise unit tests, seasonal colds, or teacher feedback delays calmly',
+        'Because school portals always close one week early',
+        'So you can finish all your homework in Week 1 and skip studying later',
+      ],
+      correctIndex: 1,
+      explanation: 'A full 7-day personal buffer absorbs surprise unit tests, illness, and unexpected revisions calmly.',
+    },
+    {
+      id: 'q6',
+      weekRef: 6,
+      question: 'Which habit best prevents burnout during a 20-minute Sunday Weekly Reset?',
+      options: [
+        'Packing every single waking hour with back-to-back study blocks',
+        'Cutting sleep to 5 hours a night to fit in extra practice papers',
+        'Clearing your bag, scanning 14 days ahead, blocking Q2 study + guilt-free fun/sleep, and pruning 1 time drain',
+        'Ignoring upcoming school tests until Monday morning',
+      ],
+      correctIndex: 2,
+      explanation: 'A Sunday Reset clears physical/digital clutter, scans ahead 14 days, blocks Q2 study and guilt-free rest, and prunes time drains.',
+    },
+  ],
+  situationalQuestions: [
+    {
+      id: 'sit1',
+      title: 'Case Study 1 — Overloaded School Week & Eisenhower Triage',
+      scenario: 'Riya is a Class 9 student balancing school tests, basketball practice, and an upcoming Science Exhibition. Her current week includes: (1) a Maths worksheet due tomorrow morning, (2) building her Science Exhibition prototype due in 3 weeks, (3) replying to three active class WhatsApp groups, (4) re-copying neat History notes she already understands, (5) 4 hours/week of late-night short-form video scrolling, and (6) revising Biology diagrams for a unit test in 2 weeks.',
+      prompt: "Task 1 — Eisenhower Triage (15 pts): Classify all 6 items into Quadrants 1, 2, 3, or 4 and state the exact action (Do Now, Schedule, Minimize/Batch, or Eliminate) for each. Task 2 — Time-Block Redesign (20 pts): Design a realistic 3-hour weekday evening schedule (5:00–8:00 PM) that protects one Quadrant 2 Deep Work 'no-fly zone,' batches shallow tasks, and preserves a 30-minute active rest or movement buffer.",
+      minWords: 150,
+      rubricKeywords: ['Quadrant 1', 'Quadrant 2', 'Quadrant 3', 'Quadrant 4', 'Do Now', 'Schedule', 'Minimize', 'Eliminate', 'Deep Work', 'no-fly zone', 'buffer'],
+      rubricGuidance: 'Check that all 6 items are correctly mapped (1->Q1; 2,6->Q2; 3->Q3; 4,5->Q4) and the 3-hour schedule protects a 45–90 min Q2 block with a 30-min buffer.',
+    },
+    {
+      id: 'sit2',
+      title: 'Case Study 2 — Stalled Essay & Backward-Planning Reset',
+      scenario: "Aarav, a Class 10 student, has a 1,500-word Inter-School Essay Competition entry due in exactly 6 weeks—and he notices he has school half-yearly unit tests in Week 4. For the past 10 days, he has avoided opening his blank document because 'it feels too huge and I don't know where to begin,' spending evenings feeling guilty while scrolling.",
+      prompt: 'Task 1 — Procrastination Breaker (15 pts): Write one concrete implementation intention (exact time, place, and trigger) plus a 5-Minute Rule micro-action Aarav can execute tonight to break the avoidance cycle. Task 2 — 6-Week Backward Plan (20 pts): Map out a week-by-week SMART milestone plan (Weeks 1–6) that lightens the load during Week 4 unit tests and builds in a full 7-day buffer before the official Week 6 deadline.',
+      minWords: 150,
+      rubricKeywords: ['implementation intention', '5-Minute Rule', 'micro-action', 'Week 4', 'unit tests', '7-day buffer', 'milestone', 'draft'],
+      rubricGuidance: 'Check for an exact time/place/trigger implementation intention, a 5-minute micro-action, and a week-by-week plan lightening Week 4 and finishing with a 7-day buffer.',
+    },
+  ],
+};
+
 export function buildDefaultLaunchpadSubjects(): LaunchpadSubject[] {
   return LAUNCHPAD_SUBJECTS.map((s) => ({
     ...s,
@@ -992,7 +1270,7 @@ export function buildDefaultLaunchpadSubjects(): LaunchpadSubject[] {
 }
 
 export function buildDefaultLaunchpadChapters(): LaunchpadWeekModule[] {
-  return SUBJECT_1_WEEKS.map((w) => ({
+  const commChapters = SUBJECT_1_WEEKS.map((w) => ({
     ...w,
     id: `comm-public-speaking__w${w.weekNumber}`,
     subjectId: 'comm-public-speaking',
@@ -1002,23 +1280,51 @@ export function buildDefaultLaunchpadChapters(): LaunchpadWeekModule[] {
       allowFileUpload: w.practicalExercise.allowFileUpload ?? true,
     },
   }));
+  const timeChapters = SUBJECT_2_WEEKS.map((w) => ({
+    ...w,
+    id: `time-self-management__w${w.weekNumber}`,
+    subjectId: 'time-self-management',
+    learningObjectives: w.learningObjectives || [w.readingGuide.summary],
+    practicalExercise: {
+      ...w.practicalExercise,
+      allowFileUpload: w.practicalExercise.allowFileUpload ?? true,
+    },
+  }));
+  return [...commChapters, ...timeChapters];
 }
 
 export function buildDefaultCertQuestions(): LaunchpadCertQuestionRecord[] {
-  const mcqs: LaunchpadCertQuestionRecord[] = SUBJECT_1_FINAL_TEST.mcqQuestions.map((q, idx) => ({
+  const commMcqs: LaunchpadCertQuestionRecord[] = SUBJECT_1_FINAL_TEST.mcqQuestions.map((q, idx) => ({
     id: `comm-public-speaking__${q.id}`,
     subjectId: 'comm-public-speaking',
     questionType: 'mcq',
     sortOrder: idx + 1,
     payload: { ...q, subjectId: 'comm-public-speaking', sortOrder: idx + 1 },
   }));
-  const sit: LaunchpadCertQuestionRecord[] = SUBJECT_1_FINAL_TEST.situationalQuestions.map((q, idx) => ({
+  const commSit: LaunchpadCertQuestionRecord[] = SUBJECT_1_FINAL_TEST.situationalQuestions.map((q, idx) => ({
     id: `comm-public-speaking__${q.id}`,
     subjectId: 'comm-public-speaking',
     questionType: 'situational',
-    sortOrder: mcqs.length + idx + 1,
-    payload: { ...q, subjectId: 'comm-public-speaking', sortOrder: mcqs.length + idx + 1 },
+    sortOrder: commMcqs.length + idx + 1,
+    payload: { ...q, subjectId: 'comm-public-speaking', sortOrder: commMcqs.length + idx + 1 },
   }));
-  return [...mcqs, ...sit];
+
+  const timeMcqs: LaunchpadCertQuestionRecord[] = SUBJECT_2_FINAL_TEST.mcqQuestions.map((q, idx) => ({
+    id: `time-self-management__${q.id}`,
+    subjectId: 'time-self-management',
+    questionType: 'mcq',
+    sortOrder: idx + 1,
+    payload: { ...q, subjectId: 'time-self-management', sortOrder: idx + 1 },
+  }));
+  const timeSit: LaunchpadCertQuestionRecord[] = SUBJECT_2_FINAL_TEST.situationalQuestions.map((q, idx) => ({
+    id: `time-self-management__${q.id}`,
+    subjectId: 'time-self-management',
+    questionType: 'situational',
+    sortOrder: timeMcqs.length + idx + 1,
+    payload: { ...q, subjectId: 'time-self-management', sortOrder: timeMcqs.length + idx + 1 },
+  }));
+
+  return [...commMcqs, ...commSit, ...timeMcqs, ...timeSit];
 }
+
 

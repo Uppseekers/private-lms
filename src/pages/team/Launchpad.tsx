@@ -191,6 +191,9 @@ export default function TeamLaunchpad() {
     keywordsText: string;
   } | null>(null);
   const [confirmDeleteCertQId, setConfirmDeleteCertQId] = useState<string | null>(null);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
+  const [bulkImportInput, setBulkImportInput] = useState('');
+  const [bulkImportError, setBulkImportError] = useState<string | null>(null);
 
   useEffect(() => {
     if (selectedSubject) {
@@ -985,6 +988,144 @@ export default function TeamLaunchpad() {
     saveLaunchpadCertQuestion(record);
     setEditingMcqDraft(null);
     showToast('Saved MCQ question');
+  };
+
+  const handleLoadSampleIntoEditor = () => {
+    const textSample = `Part A: Objective Questions
+1. According to Week 1's audit, why do busy students feel they have 'no time'?
+A) School and sleep consume 160 hours
+B) Unmeasured hours leak into low-value distractions
+C) Only adults use weekly calendars
+D) Time management requires 4 AM wakeups
+
+Part B: Analytical Case Studies
+Case Study 1: Overloaded School Week & Eisenhower Triage
+Riya is balancing school tests, basketball practice, and Science Exhibition.
+Task 1 — Eisenhower Triage: Classify all items into Quadrants 1-4 and state exact actions.`;
+    setBulkImportInput(textSample);
+    showToast('Loaded sample document format into editor!');
+  };
+
+  const handleBulkFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = reader.result;
+      if (typeof res === 'string') {
+        if (res.startsWith('data:')) {
+          try {
+            const base64 = res.split(',')[1];
+            const decoded = atob(base64);
+            setBulkImportInput(decoded);
+          } catch {
+            setBulkImportInput(res);
+          }
+        } else {
+          setBulkImportInput(res);
+        }
+        showToast(`Loaded content from "${file.name}" into editor!`);
+      }
+    };
+    if (file.type.includes('json') || file.type.includes('text') || file.name.endsWith('.json') || file.name.endsWith('.txt') || file.name.endsWith('.csv')) {
+      reader.readAsText(file);
+    } else {
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleExecuteBulkImport = () => {
+    if (!selectedSubject || !bulkImportInput.trim()) return;
+    setBulkImportError(null);
+    try {
+      let parsed: any;
+      try {
+        parsed = JSON.parse(bulkImportInput.trim());
+      } catch {
+        parsed = { mcqQuestions: [], situationalQuestions: [] };
+        const lines = bulkImportInput.split('\n');
+        let currentQ: any = null;
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (/^\d+\./.test(trimmed)) {
+            if (currentQ) parsed.mcqQuestions.push(currentQ);
+            currentQ = {
+              weekRef: 1,
+              question: trimmed.replace(/^\d+\.\s*/, ''),
+              options: ['', '', '', ''],
+              correctIndex: 0,
+              explanation: 'Imported from raw text'
+            };
+          } else if (/^[A-D]\)/.test(trimmed) && currentQ) {
+            const optIdx = trimmed.charCodeAt(0) - 65;
+            if (optIdx >= 0 && optIdx < 4) {
+              currentQ.options[optIdx] = trimmed.replace(/^[A-D]\)\s*/, '');
+            }
+          }
+        }
+        if (currentQ) parsed.mcqQuestions.push(currentQ);
+      }
+
+      const mcqs = Array.isArray(parsed.mcqQuestions) ? parsed.mcqQuestions : [];
+      const sits = Array.isArray(parsed.situationalQuestions) ? parsed.situationalQuestions : [];
+
+      if (mcqs.length === 0 && sits.length === 0) {
+        setBulkImportError('No valid questions found in input. Please check JSON structure or question format.');
+        return;
+      }
+
+      let count = 0;
+      mcqs.forEach((q: any, idx: number) => {
+        const qId = `${selectedSubject.id}__mcq_imp_${Date.now()}_${idx}`;
+        const record: LaunchpadCertQuestionRecord = {
+          id: qId,
+          subjectId: selectedSubject.id,
+          questionType: 'mcq',
+          sortOrder: subjectCertMcqs.length + idx + 1,
+          payload: {
+            id: qId,
+            subjectId: selectedSubject.id,
+            weekRef: Number(q.weekRef) || 1,
+            question: String(q.question || '').trim(),
+            options: Array.isArray(q.options) && q.options.length >= 4 ? q.options.map(String) : ['Option A', 'Option B', 'Option C', 'Option D'],
+            correctIndex: Number.isFinite(Number(q.correctIndex)) ? Number(q.correctIndex) : 0,
+            explanation: String(q.explanation || 'Auto-imported question').trim(),
+            sortOrder: subjectCertMcqs.length + idx + 1,
+          },
+        };
+        saveLaunchpadCertQuestion(record);
+        count++;
+      });
+
+      sits.forEach((s: any, idx: number) => {
+        const sId = `${selectedSubject.id}__sit_imp_${Date.now()}_${idx}`;
+        const record: LaunchpadCertQuestionRecord = {
+          id: sId,
+          subjectId: selectedSubject.id,
+          questionType: 'situational',
+          sortOrder: subjectCertSituational.length + idx + 1,
+          payload: {
+            id: sId,
+            subjectId: selectedSubject.id,
+            title: String(s.title || `Case Study ${idx + 1}`).trim(),
+            scenario: String(s.scenario || '').trim(),
+            prompt: String(s.prompt || '').trim(),
+            minWords: Number(s.minWords) || 100,
+            rubricKeywords: Array.isArray(s.rubricKeywords) ? s.rubricKeywords.map(String) : ['analysis', 'framework'],
+            rubricGuidance: String(s.rubricGuidance || 'Evaluate student response against core subject frameworks.').trim(),
+            sortOrder: subjectCertSituational.length + idx + 1,
+          },
+        };
+        saveLaunchpadCertQuestion(record);
+        count++;
+      });
+
+      setIsBulkImportOpen(false);
+      setBulkImportInput('');
+      showToast(`Successfully imported ${count} test questions!`);
+    } catch (err: any) {
+      setBulkImportError(err?.message || 'Failed to parse assessment input.');
+    }
   };
 
   const handleSaveSituational = (e: React.FormEvent) => {
@@ -2811,33 +2952,109 @@ ALLOW FILE UPLOAD: Yes`}
 
                       {/* MCQs List & Form */}
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <h3 className="text-sm font-bold text-slate-900">
                             Multiple-Choice Questions ({subjectCertMcqs.length})
                           </h3>
                           {!isCurriculumReadOnly && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                setEditingMcqDraft({
-                                  sortOrder: subjectCertMcqs.length + 1,
-                                  payload: {
-                                    id: '',
-                                    weekRef: 1,
-                                    question: '',
-                                    options: ['', '', '', ''],
-                                    correctIndex: 0,
-                                    explanation: '',
-                                  },
-                                })
-                              }
-                              className="text-xs h-8"
-                            >
-                              <Plus className="w-3.5 h-3.5 mr-1" /> Add MCQ
-                            </Button>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setIsBulkImportOpen(!isBulkImportOpen)}
+                                className="text-xs h-8 bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100"
+                              >
+                                <Upload className="w-3.5 h-3.5 mr-1" /> Bulk Import / AI Parser
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setEditingMcqDraft({
+                                    sortOrder: subjectCertMcqs.length + 1,
+                                    payload: {
+                                      id: '',
+                                      weekRef: 1,
+                                      question: '',
+                                      options: ['', '', '', ''],
+                                      correctIndex: 0,
+                                      explanation: '',
+                                    },
+                                  })
+                                }
+                                className="text-xs h-8"
+                              >
+                                <Plus className="w-3.5 h-3.5 mr-1" /> Add MCQ
+                              </Button>
+                            </div>
                           )}
                         </div>
+
+                        {isBulkImportOpen && (
+                          <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 space-y-3">
+                            <div className="flex items-center justify-between flex-wrap gap-2">
+                              <div>
+                                <h4 className="text-xs font-bold text-indigo-900">Bulk Import Questionnaire Document / Text</h4>
+                                <p className="text-[11px] text-indigo-700">Upload a PDF/Word/Text document or load the sample document format into the editor below.</p>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={handleLoadSampleIntoEditor}
+                                  className="text-xs h-7 bg-white border-indigo-200 text-indigo-700 hover:bg-indigo-100"
+                                >
+                                  Load Sample Document Format
+                                </Button>
+                              </div>
+                              <div className="flex items-center gap-2 pt-1">
+                                <label className="flex items-center gap-2 px-3 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs font-medium text-indigo-700 cursor-pointer hover:bg-indigo-50 transition shadow-sm">
+                                  <FileText className="w-3.5 h-3.5" />
+                                  <span>Upload Document (.pdf, .doc, .docx, .txt)</span>
+                                  <input
+                                    type="file"
+                                    accept=".pdf,.doc,.docx,.txt"
+                                    onChange={handleBulkFileUpload}
+                                    className="hidden"
+                                  />
+                                </label>
+                                <span className="text-[11px] text-indigo-600">or paste questionnaire text above</span>
+                              </div>
+                            </div>
+                            <textarea
+                              rows={6}
+                              value={bulkImportInput}
+                              onChange={(e) => setBulkImportInput(e.target.value)}
+                              placeholder="Paste questionnaire JSON or raw text (e.g., 1. Question... A) Opt... B) Opt...)..."
+                              className="w-full p-3 bg-white border border-indigo-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                            {bulkImportError && (
+                              <p className="text-xs text-rose-600 font-medium">{bulkImportError}</p>
+                            )}
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setIsBulkImportOpen(false);
+                                  setBulkImportError(null);
+                                }}
+                                className="text-xs"
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={handleExecuteBulkImport}
+                                className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                              >
+                                Auto-Parse & Import Questions
+                              </Button>
+                            </div>
+                          </div>
+                        )}
 
                         {editingMcqDraft && (
                           <form
