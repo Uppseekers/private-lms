@@ -315,6 +315,7 @@ export interface Student {
   role?: string;
   status?: string;
   allowedViewerEmails?: string[];
+  enabledStudentMentorChat?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -657,4 +658,43 @@ export interface AppNotification {
   metadataJson?: Record<string, any>;
   isRead: boolean;
   createdAt: string;
+}
+
+export interface MentorChatMessage {
+  id: string;
+  sessionId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'student' | 'mentor' | 'system';
+  message: string;
+  imageUrl?: string;
+  timestamp: string;
+}
+
+export interface MentorChatSession {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  targetCountry: string;
+  preferredDate: 'Today' | 'Tomorrow' | string;
+  timeSlot: 'Morning (9 AM - 12 PM)' | 'Evening (5 PM - 8 PM)' | string;
+  status: 'pending_dispatch' | 'confirmed' | 'declined' | 'completed';
+  assignedMentorId?: string;
+  assignedMentorName?: string;
+  alternativeTimeProposed?: string;
+  routingHistory?: { mentorId: string; timestamp: string; action: string }[];
+  durationMinutes: number;
+  isExtended: boolean;
+  messages: MentorChatMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MentorTokenBalance {
+  studentId: string;
+  monthKey: string;
+  allocatedMinutes: number;
+  usedMinutes: number;
+  borrowedNextMonthMinutes: number;
 }

@@ -32,7 +32,8 @@ import {
   Compass,
   Lock,
   SlidersHorizontal,
-  BarChart3
+  BarChart3,
+  MessageSquare
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getScopedStudentsForStaff, isUserAdmin, canStaffAccessReports, getStaffLaunchpadPermissions } from '@/lib/staffPermissions';
@@ -53,6 +54,7 @@ interface SidebarItem {
   href: string;
   icon: React.ElementType;
   tabKey?: string;
+  studentTabKey?: string;
   permissionKey?: string;
   categoryKey?: string;
   adminOnly?: boolean;
@@ -61,6 +63,7 @@ interface SidebarItem {
 const studentNavigation: SidebarItem[] = [
   { name: 'Dashboard', href: '/student/dashboard', icon: LayoutDashboard },
   { name: 'Launchpad', href: '/student/launchpad', icon: Compass },
+  { name: 'Mentor Chat', href: '/student/mentor-chat', icon: MessageSquare, studentTabKey: 'tab_student_mentor_chat' },
   { name: 'Profile', href: '/student/profile', icon: User },
   { name: 'Competency Radar', href: '/student/competency-radar', icon: Target },
   { name: 'Universities', href: '/student/universities', icon: GraduationCap },
@@ -74,6 +77,7 @@ const studentNavigation: SidebarItem[] = [
 const teamNavigation: SidebarItem[] = [
   { name: 'Dashboard', href: '/team/dashboard', icon: LayoutDashboard, tabKey: 'tab_dashboard' },
   { name: 'Launchpad', href: '/team/launchpad', icon: Compass, tabKey: 'tab_launchpad' },
+  { name: 'Mentor Chat Manager', href: '/team/mentor-chat', icon: MessageSquare, tabKey: 'tab_mentor_chat' },
   { name: 'Batches & Cohorts', href: '/team/batches', icon: BookOpen, tabKey: 'tab_batches', permissionKey: 'view_past', categoryKey: 'batch' },
   { name: 'Class Scheduler', href: '/team/scheduler', icon: CalendarDays, tabKey: 'tab_scheduler', permissionKey: 'create_class', categoryKey: 'schedule' },
   { name: 'Capacity Scheduler', href: '/team/capacity-scheduler', icon: SlidersHorizontal, tabKey: 'tab_capacity_scheduler' },
@@ -249,8 +253,21 @@ export default function AppLayout() {
   
   const isAdmin = isUserAdmin(currentUser);
   const teamLaunchpadPerms = getStaffLaunchpadPermissions(currentUser, launchpadPermissions, permissionsMatrix);
+
   let navigation = isTeam ? teamNavigation : studentNavigation;
   
+  if (!isTeam) {
+    const studentRolePerms = permissionsMatrix ? (permissionsMatrix['STUDENT'] || permissionsMatrix['student']) : undefined;
+    const tabVisCat = studentRolePerms?.find(c => c.id === 'tab_visibility');
+    navigation = studentNavigation.filter(item => {
+      if (item.studentTabKey && tabVisCat) {
+        const tItem = tabVisCat.items.find(i => i.id === item.studentTabKey);
+        if (tItem && !tItem.enabled) return false;
+      }
+      return true;
+    });
+  }
+
   if (isTeam && currentUser) {
     const roleUpper = (currentUser.role || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
     const rolePerms = permissionsMatrix ? (permissionsMatrix[currentUser.role] || permissionsMatrix[roleUpper]) : undefined;

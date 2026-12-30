@@ -27,6 +27,8 @@ import StudentActivityLog from './pages/student/ActivityLog';
 import StudentLaunchpad from './pages/student/Launchpad';
 import TeamLaunchpad from './pages/team/Launchpad';
 import CapacityScheduler from './pages/team/CapacityScheduler';
+import { StudentMentorChat } from './pages/student/MentorChat';
+import TeamMentorChatManager from './pages/team/MentorChatManager';
 
 const ProtectedRoute = ({
   children,
@@ -88,6 +90,7 @@ export default function App() {
             <Route path="activity-log" element={<StudentActivityLog />} />
             <Route path="activity" element={<Navigate to="activity-log" replace />} />
             <Route path="launchpad" element={<StudentLaunchpad />} />
+            <Route path="mentor-chat" element={<StudentMentorChat />} />
           </Route>
 
           {/* Team Routes */}
@@ -105,6 +108,7 @@ export default function App() {
             <Route path="analytics" element={<TeamAnalytics />} />
             <Route path="universities" element={<TeamUniversities />} />
             <Route path="launchpad" element={<TeamLaunchpad />} />
+            <Route path="mentor-chat" element={<TeamMentorChatManager />} />
             <Route path="settings" element={<TeamSettings />} />
           </Route>
 

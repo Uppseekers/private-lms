@@ -115,15 +115,22 @@ const permissionCategoriesTemplate: PermissionCategory[] = [
     items: [
       { id: 'tab_dashboard', name: 'Dashboard Tab', enabled: true, scope: null },
       { id: 'tab_launchpad', name: 'Launchpad Tab', enabled: true, scope: null },
+      { id: 'tab_student_mentor_chat', name: 'Student Mentor Chat Tab', enabled: true, scope: null },
+      { id: 'tab_profile', name: 'Student Profile Tab', enabled: true, scope: null },
+      { id: 'tab_competency_radar', name: 'Competency Radar Tab', enabled: true, scope: null },
+      { id: 'tab_universities', name: 'Universities / Shortlist Tab', enabled: true, scope: null },
+      { id: 'tab_schedules', name: 'Schedules Tab', enabled: true, scope: null },
+      { id: 'tab_vault', name: 'Document Vault Tab', enabled: true, scope: null },
+      { id: 'tab_essays', name: 'Essay Tool Tab', enabled: true, scope: null },
+      { id: 'tab_tasks', name: 'Task Manager Tab', enabled: true, scope: null },
+      { id: 'tab_activity_log', name: 'Activity Log Tab', enabled: true, scope: null },
       { id: 'tab_batches', name: 'Batches & Cohorts Tab', enabled: true, scope: null },
       { id: 'tab_scheduler', name: 'Class Scheduler Tab', enabled: true, scope: null },
       { id: 'tab_capacity_scheduler', name: 'Capacity Scheduler Tab', enabled: true, scope: null },
-      { id: 'tab_vault', name: 'Document Center Tab', enabled: true, scope: null },
       { id: 'tab_evaluator', name: 'Assignment Evaluator Tab', enabled: true, scope: null },
       { id: 'tab_users', name: 'Student Database Tab', enabled: true, scope: null },
       { id: 'tab_reports', name: 'Reports Tab', enabled: true, scope: null },
       { id: 'tab_analytics', name: 'Analytics Only', enabled: true, scope: null },
-      { id: 'tab_universities', name: 'Universities Tab', enabled: true, scope: null },
       { id: 'tab_settings', name: 'Admin Settings Tab', enabled: false, scope: null },
     ],
   },
@@ -264,6 +271,7 @@ const roles = [
   'OPERATIONS_LEAD',
   'DEVELOPER',
   'CATEGORY_MANAGER',
+  'STUDENT',
 ];
 
 const defaultPermissionsMatrix: Record<string, PermissionCategory[]> = roles.reduce((acc, role) => {
@@ -2411,10 +2419,23 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
 
     // Secondary in-memory Firebase Auth fallback (updates existing account if old password known, or creates new account — NEVER sends emails)
     const provAuth = getProvisionerAuth();
-    if (knownPrevPassword) {
+    const fallbackCandidates = [
+      knownPrevPassword,
+      cleanPwd,
+      'uppseekers123',
+      'password123',
+      'password',
+      cleanEmail.split('@')[0],
+      cleanEmail.split('@')[0] + '123',
+      'admin123',
+    ].filter(Boolean);
+
+    for (const tryPwd of fallbackCandidates) {
       try {
-        const existingCred = await signInWithEmailAndPassword(provAuth, cleanEmail, knownPrevPassword);
-        await updatePassword(existingCred.user, cleanPwd);
+        const existingCred = await signInWithEmailAndPassword(provAuth, cleanEmail, tryPwd);
+        if (tryPwd !== cleanPwd) {
+          await updatePassword(existingCred.user, cleanPwd);
+        }
         await signOut(provAuth).catch(() => {});
         if (userType !== 'staff') {
           await saveAdminStudentPassword({

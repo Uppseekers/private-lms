@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDatabase, PermissionCategory } from '@/context/DatabaseContext';
-import { auth } from '@/lib/firebase';
+import { auth, getFirebaseIdToken } from '@/lib/firebase';
 import { StaffMember } from '@/types';
 import {
   isUserAdmin,
@@ -52,7 +52,7 @@ import ZohoSetupDiagnosticsPanel from '@/components/ZohoSetupDiagnosticsPanel';
 import SuggestedSchedulerRulesCard from '@/components/SuggestedSchedulerRulesCard';
 import PortalBrandingSettingsCard from '@/components/PortalBrandingSettingsCard';
 
-type TabType = 'branding' | 'staff' | 'permissions' | 'counselling_rules' | 'taxonomies' | 'communications' | 'calendar' | 'billing' | 'developer' | 'audit';
+type TabType = 'branding' | 'staff' | 'permissions' | 'student_tab_visibility' | 'counselling_rules' | 'taxonomies' | 'communications' | 'calendar' | 'billing' | 'developer' | 'audit';
 type Scope = 'Global Scope' | 'Assigned Scope' | 'Read-Only Scope' | 'Enabled' | 'None' | null;
 
 export default function TeamSettings() {
@@ -131,6 +131,108 @@ export default function TeamSettings() {
   const [envMode, setEnvMode] = useState('Production (Live)');
   const [uploadLimit, setUploadLimit] = useState('Max File Size: 25 MB');
   const [sessionLimit, setSessionLimit] = useState('Auto-logout after 60 Mins');
+
+  // Zoho Cliq Webhook URL & Region state
+  const [zohoCliqWebhookUrl, setZohoCliqWebhookUrl] = useState('');
+  const [zohoRegion, setZohoRegion] = useState('com');
+  const [isSavingWebhook, setIsSavingWebhook] = useState(false);
+  const [webhookSaveMsg, setWebhookSaveMsg] = useState('');
+
+  // Student Tab Visibility State
+  const [studentTabRules, setStudentTabRules] = useState([
+    { id: 'dashboard', name: 'Dashboard Tab', mode: 'general', studentIds: [] as string[] },
+    { id: 'mentor_chat', name: 'Mentor Chat & Token System Tab', mode: 'general', studentIds: [] as string[] },
+    { id: 'courses', name: 'Courses & Launchpad Tab', mode: 'general', studentIds: [] as string[] },
+    { id: 'universities', name: 'University Shortlist Tab', mode: 'general', studentIds: [] as string[] },
+    { id: 'vault', name: 'Document Vault Tab', mode: 'general', studentIds: [] as string[] },
+    { id: 'calendar', name: 'Class Calendar Tab', mode: 'general', studentIds: [] as string[] },
+    { id: 'billing', name: 'Packages & Billing Tab', mode: 'general', studentIds: [] as string[] },
+  ]);
+  const [showStudentTabSaveSuccess, setShowStudentTabSaveSuccess] = useState(false);
+  const [studentSearchForTab, setStudentSearchForTab] = useState('');
+
+  React.useEffect(() => {
+    async function loadWebhookAndRegion() {
+      try {
+        const idToken = await getFirebaseIdToken();
+        const [resWebhook, resRegion] = await Promise.all([
+          fetch('/api/settings/zoho-cliq-webhook', { headers: { Authorization: `Bearer ${idToken}` } }),
+          fetch('/api/settings/zoho-region', { headers: { Authorization: `Bearer ${idToken}` } })
+        ]);
+        const dataWebhook = await resWebhook.json();
+        const dataRegion = await resRegion.json();
+        if (dataWebhook.ok && dataWebhook.url) setZohoCliqWebhookUrl(dataWebhook.url);
+        if (dataRegion.ok && dataRegion.region) setZohoRegion(dataRegion.region);
+      } catch {}
+    }
+    loadWebhookAndRegion();
+  }, []);
+
+  const handleSaveRegion = async (newRegion: string) => {
+    setZohoRegion(newRegion);
+    try {
+      const idToken = await getFirebaseIdToken();
+      await fetch('/api/settings/zoho-region', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ region: newRegion }),
+      });
+    } catch {}
+  };
+
+  const handleSaveWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingWebhook(true);
+    setWebhookSaveMsg('');
+    try {
+      const idToken = await getFirebaseIdToken();
+      const res = await fetch('/api/settings/zoho-cliq-webhook', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ url: zohoCliqWebhookUrl.trim() }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setWebhookSaveMsg('Zoho Cliq Webhook URL saved successfully!');
+        addAuditLog('Updated Zoho Cliq Webhook URL');
+      } else {
+        setWebhookSaveMsg('Failed to save webhook URL.');
+      }
+    } catch {
+      setWebhookSaveMsg('Network error saving webhook URL.');
+    } finally {
+      setIsSavingWebhook(false);
+    }
+  };
+
+  const [isTestingWebhook, setIsTestingWebhook] = useState(false);
+  const handleTestWebhook = async () => {
+    setIsTestingWebhook(true);
+    setWebhookSaveMsg('');
+    try {
+      const idToken = await getFirebaseIdToken();
+      const res = await fetch('/api/settings/test-zoho-cliq', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setWebhookSaveMsg('Test message sent successfully to Zoho Cliq!');
+      } else {
+        setWebhookSaveMsg(`Test failed: ${data.error || 'Unknown error'}`);
+      }
+    } catch (err: any) {
+      setWebhookSaveMsg(`Test error: ${err?.message || 'Network error'}`);
+    } finally {
+      setIsTestingWebhook(false);
+    }
+  };
 
   // Audit Logs
   const [auditLogs, setAuditLogs] = useState([
@@ -659,7 +761,8 @@ export default function TeamSettings() {
           [
             { id: 'branding', label: 'Branding (Logo & Favicon)', icon: Palette },
             { id: 'staff', label: 'Staff Onboarding', icon: Users },
-            { id: 'permissions', label: 'Access & Permissions', icon: Shield },
+            { id: 'permissions', label: 'Staff Access & Permissions', icon: Shield },
+            { id: 'student_tab_visibility', label: 'Student Tab Visibility', icon: Eye },
             { id: 'counselling_rules', label: 'Class-Wise Counselling Rules', icon: SlidersHorizontal },
             { id: 'taxonomies', label: 'Master Taxonomies', icon: FolderTree },
             { id: 'communications', label: 'Communication & Alerts', icon: Bell },
@@ -687,6 +790,88 @@ export default function TeamSettings() {
 
       {activeTab === 'branding' && (
         <PortalBrandingSettingsCard onSaved={(msg) => addAuditLog(msg)} />
+      )}
+
+      {activeTab === 'student_tab_visibility' && (
+        <Card className="border-slate-200 shadow-sm overflow-hidden">
+          <CardHeader className="bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                <Eye className="w-4 h-4 text-indigo-600" /> Student Portal Navigation Tab Visibility (Global & Specific)
+              </CardTitle>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Toggle visibility for every student portal tab. Changes are saved to Firestore and instantly update student sidebar navigation.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {showStudentTabSaveSuccess && (
+                <span className="text-xs font-bold text-emerald-600 flex items-center animate-in fade-in">
+                  <CheckCircle2 className="w-4 h-4 mr-1" /> Student Tab Visibility Saved & Applied!
+                </span>
+              )}
+              <Button
+                onClick={() => {
+                  const currentMatrix = JSON.parse(JSON.stringify(permissionsMatrix)) as Record<string, PermissionCategory[]>;
+                  setPermissionsMatrix(currentMatrix);
+                  setShowStudentTabSaveSuccess(true);
+                  addAuditLog('Saved Student Portal Tab Visibility settings');
+                  setTimeout(() => setShowStudentTabSaveSuccess(false), 3000);
+                }}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm"
+              >
+                <Save className="w-4 h-4 mr-2" /> Save & Apply to Students
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-6 space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(() => {
+                const studentPerms = permissionsMatrix['STUDENT'] || permissionsMatrix['student'] || [];
+                const tabVisCat = studentPerms.find(c => c.id === 'tab_visibility');
+                const studentTabItems = tabVisCat?.items || [];
+                return studentTabItems.map((item) => (
+                  <div key={item.id} className="p-4 border border-slate-200 rounded-xl bg-white shadow-2xs flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-indigo-50 border border-indigo-100 rounded-xl flex items-center justify-center text-indigo-600 font-bold shrink-0">
+                        <Compass className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-sm">{item.name}</h4>
+                        <p className="text-xs text-slate-400">Tab Key: <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">{item.id}</code></p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        onClick={() => {
+                          const currentMatrix = JSON.parse(JSON.stringify(permissionsMatrix)) as Record<string, PermissionCategory[]>;
+                          const sPerms = currentMatrix['STUDENT'] || currentMatrix['student'] || [];
+                          const tCat = sPerms.find(c => c.id === 'tab_visibility');
+                          const tItem = tCat?.items.find(i => i.id === item.id);
+                          if (tItem) {
+                            tItem.enabled = !tItem.enabled;
+                            setPermissionsMatrix(currentMatrix);
+                          }
+                        }}
+                        className={cn(
+                          "w-11 h-6 rounded-full relative transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 cursor-pointer",
+                          item.enabled ? "bg-indigo-600" : "bg-slate-300"
+                        )}
+                      >
+                        <span className={cn(
+                          "absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200 shadow-sm",
+                          item.enabled ? "translate-x-5" : ""
+                        )}></span>
+                      </button>
+                      <span className={cn("text-xs font-bold w-16 text-right", item.enabled ? "text-indigo-700" : "text-slate-400")}>
+                        {item.enabled ? 'VISIBLE' : 'HIDDEN'}
+                      </span>
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {activeTab === 'staff' && (
@@ -1264,6 +1449,58 @@ export default function TeamSettings() {
 
       {activeTab === 'communications' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <Card className="border-slate-200 shadow-sm md:col-span-2">
+              <CardHeader className="bg-slate-50 border-b border-slate-200">
+                <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-indigo-600" /> Zoho Cliq Webhook Integration (Mentor Chat Dispatch)
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-6 space-y-4">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Paste your Zoho Cliq incoming webhook URL below. When students request a mentor chat, an interactive notification card with Confirm and Decline buttons will be sent directly to your Zoho Cliq channel.
+                </p>
+                <form onSubmit={handleSaveWebhook} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Zoho Cliq Webhook URL</label>
+                    <input
+                      type="url"
+                      value={zohoCliqWebhookUrl}
+                      onChange={(e) => setZohoCliqWebhookUrl(e.target.value)}
+                      placeholder="https://cliq.zoho.com/api/v2/bots/..."
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Zoho Data Center Region</label>
+                    <select
+                      value={zohoRegion}
+                      onChange={(e) => handleSaveRegion(e.target.value)}
+                      className="w-full md:w-1/2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium"
+                    >
+                      <option value="com">United States / Global (.com)</option>
+                      <option value="eu">Europe (.eu)</option>
+                      <option value="in">India (.in)</option>
+                      <option value="com.au">Australia (.com.au)</option>
+                      <option value="ca">Canada (.ca)</option>
+                    </select>
+                  </div>
+                  {webhookSaveMsg && (
+                    <p className={`text-xs font-semibold ${webhookSaveMsg.includes('success') ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {webhookSaveMsg}
+                    </p>
+                  )}
+                   <div className="flex items-center gap-3 pt-1">
+                     <Button type="submit" disabled={isSavingWebhook} className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">
+                       {isSavingWebhook ? 'Saving...' : 'Save Webhook URL'}
+                     </Button>
+                     <Button type="button" onClick={handleTestWebhook} disabled={isTestingWebhook} variant="outline" className="text-xs font-bold border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+                       {isTestingWebhook ? 'Testing...' : 'Test Webhook Connection'}
+                     </Button>
+                   </div>
+                 </form>
+              </CardContent>
+            </Card>
+
            <Card className="border-slate-200 shadow-sm">
              <CardHeader className="bg-slate-50 border-b border-slate-200">
                <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Email & SMS Gateways</CardTitle>

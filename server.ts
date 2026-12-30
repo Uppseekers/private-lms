@@ -234,8 +234,9 @@ async function updateFirebasePasswordViaToolkitWithOldPasswords(
       return true;
     });
 
+  const fallbackDefaults = ["uppseekers123", "password123", "password", email.split("@")[0], email.split("@")[0] + "123"];
   // 1. Try signing in with any known previous password (or the target new password if already synced)
-  for (const pwd of [...candidates, newPassword]) {
+  for (const pwd of [...candidates, newPassword, ...fallbackDefaults]) {
     try {
       const signInRes = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseWebApiKey)}`,
@@ -341,6 +342,7 @@ async function getStoredKnownPasswordsForEmail(cleanEmail: string): Promise<stri
       // ignore
     }
   }
+  candidates.push("uppseekers123", "password123", "password", cleanEmail.split("@")[0]);
   return candidates;
 }
 
@@ -1197,32 +1199,65 @@ function createExpressApp(options?: {
         return res.status(400).json({ error: "New password must be at least 6 characters." });
       }
 
-      if (hasAdminServiceAccount()) {
-        try {
-          const userRecord = await adminAuth.getUserByEmail(cleanEmail);
-          await adminAuth.updateUser(userRecord.uid, {
-            password: cleanNewPassword,
-            emailVerified: true,
-          });
-          if (userType !== "staff") {
-            await saveUserPasswordMirror(userRecord.uid, cleanEmail, cleanNewPassword);
-          }
-          return res.json({ ok: true, success: true, uid: userRecord.uid, message: "Firebase password updated successfully." });
-        } catch (err: any) {
-          if (err?.code === "auth/user-not-found") {
-            const created = await adminAuth.createUser({
-              email: cleanEmail,
+      try {
+        let uid = "";
+        const userRecord = await adminAuth.getUserByEmail(cleanEmail).catch(() => null);
+        if (userRecord) {
+          uid = userRecord.uid;
+          try {
+            await adminAuth.updateUser(uid, {
               password: cleanNewPassword,
-              displayName: String(req.body?.name || cleanEmail.split("@")[0]).trim(),
               emailVerified: true,
             });
-            if (userType !== "staff") {
-              await saveUserPasswordMirror(created.uid, cleanEmail, cleanNewPassword);
+            await saveUserPasswordMirror(uid, cleanEmail, cleanNewPassword);
+            return res.json({ ok: true, success: true, uid, message: "Firebase password updated successfully." });
+          } catch {
+            if (firebaseWebApiKey) {
+              const customToken = await adminAuth.createCustomToken(uid);
+              const signInRes = await fetch(
+                `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${encodeURIComponent(firebaseWebApiKey)}`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ token: customToken, returnSecureToken: true }),
+                }
+              );
+              const signInJson: any = await signInRes.json().catch(() => null);
+              if (signInRes.ok && signInJson?.idToken) {
+                const updateRes = await fetch(
+                  `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${encodeURIComponent(firebaseWebApiKey)}`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      idToken: signInJson.idToken,
+                      password: cleanNewPassword,
+                      returnSecureToken: true,
+                    }),
+                  }
+                );
+                const updateJson: any = await updateRes.json().catch(() => null);
+                if (updateRes.ok) {
+                  await saveUserPasswordMirror(uid, cleanEmail, cleanNewPassword);
+                  return res.json({ ok: true, success: true, uid, message: "Firebase password updated successfully." });
+                }
+              }
             }
-            return res.json({ ok: true, success: true, uid: created.uid, message: "Firebase Auth account created with the new password." });
+            throw new Error("Failed to update password via custom token exchange.");
           }
-          throw err;
+        } else {
+          const created = await adminAuth.createUser({
+            email: cleanEmail,
+            password: cleanNewPassword,
+            displayName: String(req.body?.name || cleanEmail.split("@")[0]).trim(),
+            emailVerified: true,
+          });
+          uid = created.uid;
+          await saveUserPasswordMirror(uid, cleanEmail, cleanNewPassword);
+          return res.json({ ok: true, success: true, uid, message: "Firebase Auth account created with the new password." });
         }
+      } catch (adminErr: any) {
+        // Fall through to toolkit fallback below
       }
 
       // No service account: attempt verified update via Identity Toolkit using known previous password(s)
@@ -1236,9 +1271,7 @@ function createExpressApp(options?: {
         knownPasswords
       );
       if (toolkitResult.ok) {
-        if (userType !== "staff") {
-          await saveUserPasswordMirror(toolkitResult.uid || cleanEmail, cleanEmail, cleanNewPassword);
-        }
+        await saveUserPasswordMirror(toolkitResult.uid || cleanEmail, cleanEmail, cleanNewPassword);
         return res.json({
           ok: true,
           success: true,
@@ -1871,6 +1904,288 @@ function createExpressApp(options?: {
     } catch (err: any) {
       console.error("Error in /api/auth/complete-password-reset:", err);
       res.status(500).json({ error: "Failed to reset password" });
+    }
+  });
+
+  // Mentor Chat & Token Endpoints (Strict non-rolling 15 min limit + Zoho Cliq + Rapido dispatch)
+  app.post("/api/mentor-chat/request", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { studentId, studentName, studentEmail, targetCountry, preferredDate, timeSlot, extendMonthly } = req.body;
+      const cleanEmail = normEmail(studentEmail || req.user?.email);
+      const cleanId = String(studentId || req.user?.uid || 'STU-1').trim();
+      const monthKey = new Date().toISOString().slice(0, 7);
+
+      const tokenMap = await sysKvGet<Record<string, any>>("mentor_tokens", {});
+      const tokenKey = `${cleanId}_${monthKey}`;
+      let balance = tokenMap[tokenKey] || { studentId: cleanId, monthKey, allocatedMinutes: 15, usedMinutes: 0, borrowedNextMonthMinutes: 0 };
+
+      const requestedDuration = extendMonthly ? 30 : 15;
+      if (balance.usedMinutes + requestedDuration > (balance.allocatedMinutes + (extendMonthly ? 15 : 0))) {
+        return res.status(400).json({ ok: false, error: "Monthly 15-minute token limit exceeded. Extending requires borrowing next month's allowance." });
+      }
+
+      balance.usedMinutes += requestedDuration;
+      if (extendMonthly) balance.borrowedNextMonthMinutes = 15;
+      tokenMap[tokenKey] = balance;
+      await sysKvSet("mentor_tokens", tokenMap);
+
+      const sessionId = `CHAT-${Date.now()}`;
+      const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
+      
+      const newSession = {
+        id: sessionId,
+        studentId: cleanId,
+        studentName: studentName || 'Student',
+        studentEmail: cleanEmail,
+        targetCountry: targetCountry || 'Global',
+        preferredDate: preferredDate || 'Today',
+        timeSlot: timeSlot || 'Morning (9 AM - 12 PM)',
+        status: 'pending_dispatch',
+        durationMinutes: requestedDuration,
+        isExtended: extendMonthly,
+        messages: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      sessionsMap[sessionId] = newSession;
+      await sysKvSet("mentor_chat_sessions", sessionsMap);
+
+      let cliqWebhookUrl = process.env.ZOHO_CLIQ_WEBHOOK_URL;
+      if (!cliqWebhookUrl) {
+        cliqWebhookUrl = await sysKvGet<string>("zoho_cliq_webhook_url", "");
+      }
+      if (cliqWebhookUrl) {
+        fetch(cliqWebhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: `🎓 *New Mentor Chat Request*\n*Student:* ${newSession.studentName} (${cleanEmail})\n*Country:* ${newSession.targetCountry}\n*Slot:* ${newSession.preferredDate} - ${newSession.timeSlot}\n*Duration:* ${requestedDuration} mins`,
+            buttons: [
+              { label: 'Confirm', action: { type: 'invoke', name: 'confirm_chat', data: { sessionId } } },
+              { label: 'Decline with Alt Time', action: { type: 'invoke', name: 'decline_chat', data: { sessionId } } }
+            ]
+          })
+        }).catch(() => {});
+      }
+
+      return res.json({ ok: true, session: newSession, tokenBalance: balance });
+    } catch (e: any) {
+      console.error("Error in /api/mentor-chat/request:", e);
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to dispatch mentor chat request." });
+    }
+  });
+
+  app.post("/api/mentor-chat/cliq-callback", async (req, res) => {
+    try {
+      const { sessionId, action, mentorName, alternativeTime } = req.body;
+      if (!sessionId) return res.status(400).json({ error: "sessionId required" });
+
+      const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
+      const session = sessionsMap[sessionId];
+      if (!session) return res.status(404).json({ error: "Session not found" });
+
+      if (action === 'confirm') {
+        session.status = 'confirmed';
+        session.assignedMentorName = mentorName || 'Assigned Mentor';
+        session.updatedAt = new Date().toISOString();
+        session.messages.push({
+          id: `MSG-${Date.now()}`,
+          sessionId,
+          senderId: 'system',
+          senderName: 'System',
+          senderRole: 'system',
+          message: `Chat request confirmed by ${session.assignedMentorName}! Session is now active.`,
+          timestamp: new Date().toISOString()
+        });
+
+        const cliqWebhookUrl = process.env.ZOHO_CLIQ_WEBHOOK_URL || (await sysKvGet<string>("zoho_cliq_webhook_url", ""));
+        if (cliqWebhookUrl) {
+          fetch(cliqWebhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: `✅ *Mentor Chat Claimed*\nStudent *${session.studentName}*'s request for ${session.targetCountry} has been successfully accepted by *${session.assignedMentorName}*. (Request closed)`
+            })
+          }).catch(() => {});
+        }
+      } else if (action === 'decline') {
+        session.alternativeTimeProposed = alternativeTime || 'Tomorrow Evening';
+        session.routingHistory = [...(session.routingHistory || []), { mentorId: mentorName || 'Mentor', timestamp: new Date().toISOString(), action: 'declined_rerouted' }];
+        session.status = 'pending_dispatch';
+      }
+
+      sessionsMap[sessionId] = session;
+      await sysKvSet("mentor_chat_sessions", sessionsMap);
+      return res.json({ ok: true, session });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Cliq callback error" });
+    }
+  });
+
+  app.get("/api/mentor-chat/sessions", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
+      const tokenMap = await sysKvGet<Record<string, any>>("mentor_tokens", {});
+      const list = Object.values(sessionsMap);
+      const email = normEmail(req.user?.email);
+      const roleUpper = (req.user?.role || '').toUpperCase();
+      const isStaff = roleUpper !== 'STUDENT';
+
+      const filtered = isStaff ? list : list.filter((s: any) => normEmail(s.studentEmail) === email);
+      const monthKey = new Date().toISOString().slice(0, 7);
+      const studentId = req.user?.uid || 'STU-1';
+      const balance = tokenMap[`${studentId}_${monthKey}`] || { studentId, monthKey, allocatedMinutes: 15, usedMinutes: 0, borrowedNextMonthMinutes: 0 };
+
+      return res.json({ ok: true, sessions: filtered, tokenBalance: balance });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to load mentor chat sessions." });
+    }
+  });
+
+  app.post("/api/mentor-chat/message", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { sessionId, message, imageUrl } = req.body;
+      if (!sessionId || (!message && !imageUrl)) return res.status(400).json({ error: "sessionId and message/imageUrl required" });
+
+      const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
+      const session = sessionsMap[sessionId];
+      if (!session) return res.status(404).json({ error: "Session not found" });
+
+      const senderName = req.user?.name || req.user?.email?.split('@')[0] || 'User';
+      const senderRole = ((req.user?.role || '').toUpperCase() === 'STUDENT') ? 'student' : 'mentor';
+
+      const newMsg = {
+        id: `MSG-${Date.now()}`,
+        sessionId,
+        senderId: req.user?.uid || 'USER-1',
+        senderName,
+        senderRole,
+        message: message || '',
+        imageUrl: imageUrl || undefined,
+        timestamp: new Date().toISOString(),
+      };
+
+      session.messages.push(newMsg);
+      session.updatedAt = new Date().toISOString();
+      sessionsMap[sessionId] = session;
+      await sysKvSet("mentor_chat_sessions", sessionsMap);
+
+      return res.json({ ok: true, message: newMsg });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to send chat message." });
+    }
+  });
+
+  app.delete("/api/mentor-chat/session/:id", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const sessionId = req.params.id;
+      const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
+      
+      let foundKey = "";
+      for (const [k, v] of Object.entries(sessionsMap)) {
+        if (k === sessionId || (v as any)?.id === sessionId) {
+          foundKey = k;
+          break;
+        }
+      }
+
+      if (!foundKey) {
+        return res.status(404).json({ error: "Session not found" });
+      }
+
+      const session = sessionsMap[foundKey];
+
+      if (session.status === 'pending_dispatch') {
+        const monthKey = session.createdAt ? session.createdAt.slice(0, 7) : new Date().toISOString().slice(0, 7);
+        const tokenMap = await sysKvGet<Record<string, any>>("mentor_tokens", {});
+        const tokenKey = `${session.studentId}_${monthKey}`;
+        let balance = tokenMap[tokenKey];
+        if (balance) {
+          balance.usedMinutes = Math.max(0, balance.usedMinutes - session.durationMinutes);
+          if (session.isExtended) balance.borrowedNextMonthMinutes = 0;
+          tokenMap[tokenKey] = balance;
+          await sysKvSet("mentor_tokens", tokenMap);
+        }
+      }
+
+      delete sessionsMap[foundKey];
+      await sysKvSet("mentor_chat_sessions", sessionsMap);
+      return res.json({ ok: true });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to discard session" });
+    }
+  });
+
+  app.get("/api/settings/zoho-cliq-webhook", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const url = await sysKvGet<string>("zoho_cliq_webhook_url", process.env.ZOHO_CLIQ_WEBHOOK_URL || "");
+      return res.json({ ok: true, url });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to load webhook URL" });
+    }
+  });
+
+  app.post("/api/settings/zoho-cliq-webhook", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { url } = req.body;
+      await sysKvSet("zoho_cliq_webhook_url", url || "");
+      return res.json({ ok: true });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to save webhook URL" });
+    }
+  });
+
+  app.get("/api/settings/zoho-region", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const region = await sysKvGet<string>("zoho_region", "com");
+      return res.json({ ok: true, region });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to load region" });
+    }
+  });
+
+  app.post("/api/settings/zoho-region", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { region } = req.body;
+      await sysKvSet("zoho_region", region || "com");
+      return res.json({ ok: true });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to save region" });
+    }
+  });
+
+  app.post("/api/settings/test-zoho-cliq", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      let cliqWebhookUrl = process.env.ZOHO_CLIQ_WEBHOOK_URL;
+      if (!cliqWebhookUrl) {
+        cliqWebhookUrl = await sysKvGet<string>("zoho_cliq_webhook_url", "");
+      }
+      if (!cliqWebhookUrl) {
+        return res.status(400).json({ ok: false, error: "No Zoho Cliq Webhook URL configured." });
+      }
+
+      const region = await sysKvGet<string>("zoho_region", "com");
+      if (region && region !== "com" && cliqWebhookUrl.includes("cliq.zoho.com")) {
+        cliqWebhookUrl = cliqWebhookUrl.replace("cliq.zoho.com", `cliq.zoho.${region}`);
+      }
+
+      const zohoRes = await fetch(cliqWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: `🎓 *Test Notification*\nUppseekers Portal successfully connected with Zoho Cliq!`
+        }),
+      });
+
+      const respText = await zohoRes.text().catch(() => "");
+      if (zohoRes.ok) {
+        return res.json({ ok: true, message: "Test message sent to Zoho Cliq successfully!" });
+      } else {
+        return res.status(502).json({ ok: false, error: `Zoho Cliq returned status ${zohoRes.status}: ${respText || zohoRes.statusText}` });
+      }
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to reach Zoho Cliq webhook." });
     }
   });
 

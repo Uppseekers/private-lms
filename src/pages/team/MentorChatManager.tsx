@@ -1,0 +1,406 @@
+import React, { useState, useEffect } from 'react';
+import { MessageSquare, CheckCircle2, XCircle, Globe, Calendar, Clock, Send, Image as ImageIcon, RefreshCw, Users, Shield, Award } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { useDatabase } from '@/context/DatabaseContext';
+import { MentorChatSession, StaffMember } from '@/types';
+import { getFirebaseIdToken } from '@/lib/firebase';
+
+export default function TeamMentorChatManager() {
+  const { currentUser, staff, setStaff } = useDatabase();
+  const [sessions, setSessions] = useState<MentorChatSession[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'sessions' | 'mentors'>('sessions');
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+
+  // Response state for decline modal
+  const [declineAltTime, setDeclineAltTime] = useState('Tomorrow Evening');
+  const [decliningSessionId, setDecliningSessionId] = useState<string | null>(null);
+
+  // Chat message state
+  const [messageText, setMessageText] = useState('');
+  const [imageAttachment, setImageAttachment] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
+
+  const fetchSessions = async () => {
+    try {
+      const idToken = await getFirebaseIdToken();
+      const res = await fetch('/api/mentor-chat/sessions', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setSessions(data.sessions || []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSessions();
+    const interval = setInterval(fetchSessions, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleCliqAction = async (sessionId: string, action: 'confirm' | 'decline', alternativeTime?: string) => {
+    try {
+      const mentorName = currentUser?.name || 'Assigned Mentor';
+      const res = await fetch('/api/mentor-chat/cliq-callback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          action,
+          mentorName,
+          alternativeTime: alternativeTime || declineAltTime,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        fetchSessions();
+        setDecliningSessionId(null);
+      }
+    } catch (err) {
+      console.error('Failed to process action', err);
+    }
+  };
+
+  const handleToggleMentorRole = (staffId: string, currentRole: string) => {
+    const newRole = currentRole.toLowerCase().includes('mentor') ? 'Counselor & Mentor' : 'Mentor / Country Advisor';
+    const updated = staff.map(st => st.id === staffId ? { ...st, role: newRole } : st);
+    setStaff(updated);
+  };
+
+  const handleDiscardSession = async (sessionId: string) => {
+    console.log("Discard session requested:", sessionId);
+    if (!window.confirm('Are you sure you want to discard this chat session?')) return;
+    try {
+      const idToken = await getFirebaseIdToken();
+      const res = await fetch(`/api/mentor-chat/session/${sessionId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = await res.json();
+      console.log("Discard response:", data);
+      if (data.ok) {
+        setSessions(prev => prev.filter(s => s.id !== sessionId));
+        if (activeSessionId === sessionId) setActiveSessionId(null);
+        await fetchSessions();
+      } else {
+        alert(data.error || 'Failed to discard session.');
+      }
+    } catch (err: any) {
+      console.error("Discard error:", err);
+      alert(err?.message || 'Network error discarding session.');
+    }
+  };
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if ((!messageText.trim() && !imageAttachment) || !activeSessionId || isSending) return;
+    setIsSending(true);
+    try {
+      const idToken = await getFirebaseIdToken();
+      const res = await fetch('/api/mentor-chat/message', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          sessionId: activeSessionId,
+          message: messageText.trim(),
+          imageUrl: imageAttachment,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setMessageText('');
+        setImageAttachment(null);
+        fetchSessions();
+      }
+    } catch {
+      // ignore
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageAttachment(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const activeSession = sessions.find((s) => s.id === activeSessionId);
+
+  return (
+    <div className="max-w-7xl mx-auto p-6 space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 to-indigo-950 p-6 rounded-2xl text-white shadow-xl">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight">Mentor Chat & Zoho Cliq Dispatch Manager</h1>
+          <p className="text-slate-300 text-xs mt-1">
+            Manage mentor designations, student chat requests, confirm sessions, or decline with alternative times (Rapido-style silent re-routing).
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button
+            onClick={() => setActiveTab('sessions')}
+            variant={activeTab === 'sessions' ? 'default' : 'outline'}
+            className={`text-xs font-bold ${activeTab === 'sessions' ? 'bg-indigo-600 text-white' : 'bg-white/10 text-white border-white/20'}`}
+          >
+            Chat Sessions ({sessions.length})
+          </Button>
+          <Button
+            onClick={() => setActiveTab('mentors')}
+            variant={activeTab === 'mentors' ? 'default' : 'outline'}
+            className={`text-xs font-bold ${activeTab === 'mentors' ? 'bg-indigo-600 text-white' : 'bg-white/10 text-white border-white/20'}`}
+          >
+            Mentor Roster ({staff.filter(st => (st.role || '').toLowerCase().includes('mentor')).length})
+          </Button>
+        </div>
+      </div>
+
+      {activeTab === 'mentors' ? (
+        <Card className="p-6 space-y-4">
+          <div className="flex items-center justify-between border-b pb-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <Users className="w-5 h-5 text-indigo-600" /> Staff & Mentor Designation Roster
+              </h2>
+              <p className="text-xs text-slate-500">Designate team members as Mentors to receive incoming dispatch chats and Zoho Cliq notifications.</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {staff.map((st) => {
+              const isMentor = (st.role || '').toLowerCase().includes('mentor');
+              return (
+                <div key={st.id} className={`p-4 rounded-xl border flex flex-col justify-between ${isMentor ? 'bg-indigo-50/50 border-indigo-200' : 'bg-white border-slate-200'}`}>
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-bold text-sm text-slate-900">{st.name}</span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isMentor ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-600'}`}>
+                        {st.role || 'Staff'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mb-3">{st.email}</p>
+                  </div>
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                    <span className="text-[11px] text-slate-500">{isMentor ? '🟢 Active Mentor' : 'Standard Staff'}</span>
+                    <Button
+                      size="sm"
+                      onClick={() => handleToggleMentorRole(st.id, st.role || '')}
+                      className={`text-xs h-7 font-bold ${isMentor ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}
+                    >
+                      {isMentor ? 'Remove Mentor' : 'Assign Mentor Role'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Sessions List */}
+          <div className="lg:col-span-5 space-y-3">
+            <h2 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-indigo-600" /> Incoming & Active Requests ({sessions.length})
+            </h2>
+            {sessions.length === 0 ? (
+              <Card className="p-8 text-center text-slate-400">
+                <p className="text-xs">No mentor chat requests found.</p>
+              </Card>
+            ) : (
+              sessions.map((s) => {
+                const isSelected = s.id === activeSessionId;
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => setActiveSessionId(s.id)}
+                    className={`p-4 rounded-xl border transition cursor-pointer ${
+                      isSelected ? 'bg-indigo-50 border-indigo-300 shadow-sm' : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-bold text-slate-900">{s.studentName}</span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                          s.status === 'confirmed'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : s.status === 'declined'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {s.status === 'pending_dispatch' ? 'Dispatched to Cliq' : s.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-indigo-600 font-semibold mb-1 flex items-center gap-1">
+                      <Globe className="w-3 h-3" /> Target Country: {s.targetCountry}
+                    </p>
+                    <p className="text-[11px] text-slate-600 mb-2">
+                      {s.preferredDate} • {s.timeSlot} • {s.durationMinutes}m ({s.isExtended ? 'Extended +15m' : 'Standard 15m'})
+                    </p>
+
+                    {s.status === 'pending_dispatch' && (
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          size="sm"
+                          onClick={() => handleCliqAction(s.id, 'confirm')}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-7 px-3 font-bold"
+                        >
+                          <CheckCircle2 className="w-3 h-3 mr-1" /> Cliq Confirm
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setDecliningSessionId(s.id)}
+                          className="border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] h-7 px-3 font-bold"
+                        >
+                          <XCircle className="w-3 h-3 mr-1" /> Cliq Decline
+                        </Button>
+                      </div>
+                    )}
+
+                    {decliningSessionId === s.id && (
+                      <div className="mt-3 p-3 bg-rose-50 rounded-lg border border-rose-200 space-y-2" onClick={(e) => e.stopPropagation()}>
+                        <p className="text-[11px] font-bold text-rose-900">Decline & Propose Alt Time (Rapido Re-route):</p>
+                        <input
+                          type="text"
+                          value={declineAltTime}
+                          onChange={(e) => setDeclineAltTime(e.target.value)}
+                          placeholder="e.g. Tomorrow Evening"
+                          className="w-full px-2 py-1 bg-white border border-rose-300 rounded text-xs"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" variant="outline" onClick={() => setDecliningSessionId(null)} className="text-[10px] h-6">Cancel</Button>
+                          <Button
+                            size="sm"
+                            onClick={() => handleCliqAction(s.id, 'decline', declineAltTime)}
+                            className="bg-rose-600 hover:bg-rose-700 text-white text-[10px] h-6 font-bold"
+                          >
+                            Submit Decline & Re-route
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between mt-3" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-[10px] text-slate-400">Status: {s.status}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleDiscardSession(s.id);
+                        }}
+                        className="text-[11px] text-rose-600 font-bold hover:underline cursor-pointer"
+                      >
+                        Discard Request
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Chat Room */}
+          <div className="lg:col-span-7">
+            {activeSession ? (
+              <Card className="h-[600px] flex flex-col border border-slate-200 shadow-md">
+                <CardHeader className="border-b bg-slate-50/50 py-3 px-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-sm font-bold text-slate-900">
+                        Chat with {activeSession.studentName} ({activeSession.targetCountry})
+                      </CardTitle>
+                      <CardDescription className="text-xs text-slate-500">
+                        Assigned Mentor: {activeSession.assignedMentorName || currentUser?.name || 'Mentor'}
+                      </CardDescription>
+                    </div>
+                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
+                      {activeSession.status === 'confirmed' ? '🟢 Active Session' : '⏳ Pending Confirmation'}
+                    </span>
+                  </div>
+                </CardHeader>
+                <CardContent className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50">
+                  {activeSession.messages.length === 0 ? (
+                    <div className="text-center py-16 text-slate-400 text-xs">No messages yet.</div>
+                  ) : (
+                    activeSession.messages.map((m) => {
+                      const isMentor = m.senderRole === 'mentor';
+                      return (
+                        <div key={m.id} className={`flex flex-col ${isMentor ? 'items-end' : 'items-start'}`}>
+                          <span className="text-[10px] text-slate-400 mb-1 px-1">
+                            {m.senderName} • {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                          <div
+                            className={`p-3 rounded-2xl max-w-[80%] text-xs shadow-sm ${
+                              m.senderRole === 'system'
+                                ? 'bg-amber-50 text-amber-900 border border-amber-200 w-full text-center font-medium'
+                                : isMentor
+                                ? 'bg-indigo-600 text-white rounded-br-none'
+                                : 'bg-white text-slate-800 border border-slate-200 rounded-bl-none'
+                            }`}
+                          >
+                            {m.message && <p className="whitespace-pre-wrap">{m.message}</p>}
+                            {m.imageUrl && (
+                              <img src={m.imageUrl} alt="Attachment" className="mt-2 rounded-xl max-h-48 object-cover border border-white/20" />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </CardContent>
+                <div className="p-3 border-t bg-white">
+                  {imageAttachment && (
+                    <div className="mb-2 flex items-center gap-2 bg-slate-100 p-2 rounded-xl">
+                      <img src={imageAttachment} alt="Preview" className="w-10 h-10 object-cover rounded-lg" />
+                      <span className="text-xs text-slate-700 truncate flex-1">Image attached</span>
+                      <button onClick={() => setImageAttachment(null)} className="text-xs text-rose-600 font-bold px-2">Remove</button>
+                    </div>
+                  )}
+                  <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+                    <label className="p-2 text-slate-500 hover:text-indigo-600 cursor-pointer rounded-xl hover:bg-slate-100 transition">
+                      <ImageIcon className="w-5 h-5" />
+                      <input type="file" accept="image/*" onChange={handleImageSelect} className="hidden" />
+                    </label>
+                    <input
+                      type="text"
+                      value={messageText}
+                      onChange={(e) => setMessageText(e.target.value)}
+                      placeholder="Type a message as mentor..."
+                      className="flex-1 px-3 py-2 bg-slate-100 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <Button type="submit" disabled={isSending || (!messageText.trim() && !imageAttachment)} size="sm" className="bg-indigo-600 hover:bg-indigo-700 text-white h-9 px-4">
+                      <Send className="w-3.5 h-3.5" />
+                    </Button>
+                  </form>
+                </div>
+              </Card>
+            ) : (
+              <Card className="h-[600px] flex items-center justify-center p-8 text-center text-slate-400 bg-slate-50 border border-dashed border-slate-300">
+                <div>
+                  <MessageSquare className="w-12 h-12 mx-auto text-slate-300 mb-3" />
+                  <p className="text-sm font-medium text-slate-600">Select a session on the left to manage and chat.</p>
+                </div>
+              </Card>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
