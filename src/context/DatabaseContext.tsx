@@ -610,6 +610,22 @@ export interface PlatformConfig {
     batches: boolean;
     capacityScheduler: boolean;
   };
+  beta: {
+    enabled: boolean;
+    userEmails: string[];
+    unlimitedMentorChat: boolean;
+    bypassModuleLocks: boolean;
+    bypassTabRestrictions: boolean;
+  };
+}
+
+export function isBetaTester(
+  user?: { email?: string | null } | null,
+  config?: PlatformConfig | null
+): boolean {
+  if (!config?.beta?.enabled || !user?.email) return false;
+  const emailLower = user.email.trim().toLowerCase();
+  return (config.beta.userEmails || []).some((e) => e.trim().toLowerCase() === emailLower);
 }
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
@@ -661,6 +677,13 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
     competencyRadar: true,
     batches: true,
     capacityScheduler: true,
+  },
+  beta: {
+    enabled: false,
+    userEmails: [],
+    unlimitedMentorChat: true,
+    bypassModuleLocks: true,
+    bypassTabRestrictions: true,
   },
 };
 
@@ -714,6 +737,21 @@ function normalizePlatformConfig(raw: any): PlatformConfig {
         base.modules[key] = raw.modules[key];
       }
     }
+  }
+  if (raw.beta && typeof raw.beta === 'object') {
+    base.beta.enabled = Boolean(raw.beta.enabled);
+    if (Array.isArray(raw.beta.userEmails)) {
+      base.beta.userEmails = Array.from(
+        new Set<string>(
+          raw.beta.userEmails
+            .filter((e: any): e is string => typeof e === 'string' && e.trim().length > 0)
+            .map((e: string) => e.trim().toLowerCase())
+        )
+      );
+    }
+    if (typeof raw.beta.unlimitedMentorChat === 'boolean') base.beta.unlimitedMentorChat = raw.beta.unlimitedMentorChat;
+    if (typeof raw.beta.bypassModuleLocks === 'boolean') base.beta.bypassModuleLocks = raw.beta.bypassModuleLocks;
+    if (typeof raw.beta.bypassTabRestrictions === 'boolean') base.beta.bypassTabRestrictions = raw.beta.bypassTabRestrictions;
   }
   return base;
 }
@@ -3907,6 +3945,22 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
       console.error('Platform config write error:', buildFirestoreErrorInfo(err, OperationType.WRITE, 'portal_settings/platform_config'));
       throw err;
     });
+    // Mirror beta testing config to server KV so backend routes enforce unlimited beta access
+    try {
+      const idToken = await getFirebaseIdToken();
+      if (idToken) {
+        void fetch('/api/settings/beta-config', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ beta: normalized.beta }),
+        }).catch(() => {});
+      }
+    } catch {
+      // ignore mirror sync errors
+    }
   };
 
   const appendAuditLog = async (action: string): Promise<void> => {

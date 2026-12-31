@@ -1927,15 +1927,37 @@ function createExpressApp(options?: {
       const tokenKey = `${cleanId}_${monthKey}`;
       let balance = tokenMap[tokenKey] || { studentId: cleanId, monthKey, allocatedMinutes: 15, usedMinutes: 0, borrowedNextMonthMinutes: 0 };
 
+      // Check if caller is an unrestricted Beta Tester
+      let isBetaUnlimited = false;
+      try {
+        let betaCfg: any = await sysKvGet<any>("beta_testing_config", null);
+        if (!betaCfg && hasAdminServiceAccount()) {
+          const pcSnap = await adminDb.collection("portal_settings").doc("platform_config").get();
+          betaCfg = pcSnap.data()?.matrix?.beta || null;
+        }
+        if (
+          betaCfg?.enabled &&
+          betaCfg?.unlimitedMentorChat !== false &&
+          Array.isArray(betaCfg?.userEmails) &&
+          betaCfg.userEmails.some((e: string) => normEmail(e) === cleanEmail)
+        ) {
+          isBetaUnlimited = true;
+        }
+      } catch {
+        // ignore beta lookup failure
+      }
+
       const requestedDuration = extendMonthly ? 30 : 15;
-      if (balance.usedMinutes + requestedDuration > (balance.allocatedMinutes + (extendMonthly ? 15 : 0))) {
+      if (!isBetaUnlimited && balance.usedMinutes + requestedDuration > (balance.allocatedMinutes + (extendMonthly ? 15 : 0))) {
         return res.status(400).json({ ok: false, error: "Monthly 15-minute token limit exceeded. Extending requires borrowing next month's allowance." });
       }
 
-      balance.usedMinutes += requestedDuration;
-      if (extendMonthly) balance.borrowedNextMonthMinutes = 15;
-      tokenMap[tokenKey] = balance;
-      await sysKvSet("mentor_tokens", tokenMap);
+      if (!isBetaUnlimited) {
+        balance.usedMinutes += requestedDuration;
+        if (extendMonthly) balance.borrowedNextMonthMinutes = 15;
+        tokenMap[tokenKey] = balance;
+        await sysKvSet("mentor_tokens", tokenMap);
+      }
 
       const sessionId = `CHAT-${Date.now()}`;
       const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
@@ -2135,6 +2157,20 @@ function createExpressApp(options?: {
       return res.json({ ok: true });
     } catch (e: any) {
       return res.status(500).json({ ok: false, error: e?.message || "Failed to discard session" });
+    }
+  });
+
+  app.post("/api/settings/beta-config", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const allowed = await isVerifiedPortalManager(req);
+      if (!allowed) {
+        return res.status(403).json({ error: "Forbidden: Only Admins can update beta testing configuration." });
+      }
+      const beta = req.body?.beta || {};
+      await sysKvSet("beta_testing_config", beta);
+      return res.json({ ok: true });
+    } catch (e: any) {
+      return res.status(500).json({ ok: false, error: e?.message || "Failed to save beta config" });
     }
   });
 

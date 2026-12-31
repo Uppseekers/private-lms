@@ -1,6 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { DatabaseProvider, useDatabase } from './context/DatabaseContext';
+import { DatabaseProvider, useDatabase, isBetaTester } from './context/DatabaseContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppLayout from './components/layout/AppLayout';
 import Login from './pages/Login';
@@ -80,7 +80,11 @@ const ProtectedRoute = ({
     return <Navigate to="/team/dashboard" replace />;
   }
 
-  if (allowedRoleType === 'student' && platformConfig?.system?.maintenanceMode) {
+  const userInBeta = isBetaTester(currentUser, platformConfig);
+  const bypassLocks = userInBeta && platformConfig?.beta?.bypassTabRestrictions !== false;
+  const bypassModules = userInBeta && platformConfig?.beta?.bypassModuleLocks !== false;
+
+  if (allowedRoleType === 'student' && platformConfig?.system?.maintenanceMode && !bypassLocks) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl shadow-lg p-8 text-center space-y-4">
@@ -103,7 +107,7 @@ const ProtectedRoute = ({
   }
 
   const mods = platformConfig?.modules;
-  if (mods) {
+  if (mods && !bypassModules) {
     const path = location.pathname;
     const isBlockedByModule =
       ((path.startsWith('/team/launchpad') || path.startsWith('/student/launchpad')) && mods.launchpad === false) ||
@@ -118,10 +122,10 @@ const ProtectedRoute = ({
     }
   }
 
-  if (allowedRoleType === 'team' && !canAccessTeamRoute(location.pathname, currentUser as any, permissionsMatrix, launchpadPermissions)) {
+  if (!bypassLocks && allowedRoleType === 'team' && !canAccessTeamRoute(location.pathname, currentUser as any, permissionsMatrix, launchpadPermissions)) {
     return <Navigate to="/team/dashboard" replace />;
   }
-  if (allowedRoleType === 'student' && !canAccessStudentRoute(location.pathname, permissionsMatrix, studentTabVisibility, currentUser)) {
+  if (!bypassLocks && allowedRoleType === 'student' && !canAccessStudentRoute(location.pathname, permissionsMatrix, studentTabVisibility, currentUser)) {
     return <Navigate to="/student/dashboard" replace />;
   }
 

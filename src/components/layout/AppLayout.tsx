@@ -38,7 +38,7 @@ import {
 import { cn } from '@/lib/utils';
 import { getScopedStudentsForStaff, isUserAdmin, canStaffAccessReports, getStaffLaunchpadPermissions, canAccessTeamNavItem, canAccessStudentNavItem } from '@/lib/staffPermissions';
 import { Role } from '@/types';
-import { useDatabase } from '@/context/DatabaseContext';
+import { useDatabase, isBetaTester } from '@/context/DatabaseContext';
 import { GoogleSheetsSyncModal } from '@/components/GoogleSheetsSyncModal';
 import ChangeUserPasswordModal from '@/components/ChangeUserPasswordModal';
 import {
@@ -346,7 +346,12 @@ export default function AppLayout() {
 
   const userInitials = getUserInitials(accountName);
   
+  const userInBeta = isBetaTester(currentUser, platformConfig);
+  const bypassModules = userInBeta && platformConfig?.beta?.bypassModuleLocks !== false;
+  const bypassTabs = userInBeta && platformConfig?.beta?.bypassTabRestrictions !== false;
+
   const isModuleEnabledForHref = (href: string): boolean => {
+    if (bypassModules) return true;
     const mods = platformConfig?.modules;
     if (!mods) return true;
     if (href === '/team/launchpad' || href === '/student/launchpad') return mods.launchpad !== false;
@@ -375,12 +380,12 @@ export default function AppLayout() {
   if (isTeam && currentUser) {
     navigation = teamNavigation
       .filter((item) => isModuleEnabledForHref(item.href))
-      .filter((item) => canAccessTeamNavItem(item, currentUser, permissionsMatrix, launchpadPermissions))
+      .filter((item) => bypassTabs || canAccessTeamNavItem(item, currentUser, permissionsMatrix, launchpadPermissions))
       .map(applyCustomTabLabel);
   } else if (!isTeam) {
     navigation = studentNavigation
       .filter((item) => isModuleEnabledForHref(item.href))
-      .filter((item) => canAccessStudentNavItem(item, permissionsMatrix, studentTabVisibility, currentUser))
+      .filter((item) => bypassTabs || canAccessStudentNavItem(item, permissionsMatrix, studentTabVisibility, currentUser))
       .map(applyCustomTabLabel);
   }
 
@@ -887,6 +892,11 @@ export default function AppLayout() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            {userInBeta && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">
+                Beta Tester
+              </span>
+            )}
             {/* Google Sheets Sync Button (ADMIN ONLY) */}
             {isTeam && (currentUser?.role?.toUpperCase().includes('ADMIN') || currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN') && (
               <button

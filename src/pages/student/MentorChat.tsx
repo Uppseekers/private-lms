@@ -15,14 +15,17 @@ import {
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { useDatabase } from '@/context/DatabaseContext';
+import { useDatabase, isBetaTester } from '@/context/DatabaseContext';
 import { MentorChatSession, MentorTokenBalance } from '@/types';
 import { getFirebaseIdToken } from '@/lib/firebase';
 import { GlobalMentorMap, COUNTRY_HUBS } from '@/components/mentor-chat/GlobalMentorMap';
 import { cn } from '@/lib/utils';
 
 export function StudentMentorChat() {
-  const { currentUser, students } = useDatabase();
+  const { currentUser, students, platformConfig } = useDatabase();
+  const isBetaUnlimited =
+    isBetaTester(currentUser, platformConfig) &&
+    platformConfig?.beta?.unlimitedMentorChat !== false;
   const [sessions, setSessions] = useState<MentorChatSession[]>([]);
   const [tokenBalance, setTokenBalance] = useState<MentorTokenBalance | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -219,14 +222,20 @@ export function StudentMentorChat() {
         <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
           <div className="bg-white/10 backdrop-blur-md px-4 py-2 sm:px-5 sm:py-3 rounded-xl border border-white/15 text-left sm:text-right">
             <p className="text-[10px] uppercase font-bold tracking-wider text-indigo-200">
-              <span className="sm:hidden">Free Allowance</span>
-              <span className="hidden sm:inline">Monthly Allowance</span>
+              <span className="sm:hidden">{isBetaUnlimited ? 'Beta Access' : 'Free Allowance'}</span>
+              <span className="hidden sm:inline">{isBetaUnlimited ? 'Beta Testing Allowance' : 'Monthly Allowance'}</span>
             </p>
             <div className="flex items-baseline gap-1.5 sm:justify-end mt-0.5">
-              <span className="text-xl sm:text-2xl font-extrabold">{Math.max(0, allocatedMins - usedMins)}</span>
-              <span className="text-xs text-indigo-200">/ {allocatedMins}m</span>
+              {isBetaUnlimited ? (
+                <span className="text-lg sm:text-xl font-extrabold text-emerald-300">Unlimited</span>
+              ) : (
+                <>
+                  <span className="text-xl sm:text-2xl font-extrabold">{Math.max(0, allocatedMins - usedMins)}</span>
+                  <span className="text-xs text-indigo-200">/ {allocatedMins}m</span>
+                </>
+              )}
             </div>
-            {isBorrowed && (
+            {!isBetaUnlimited && isBorrowed && (
               <p className="text-[10px] text-amber-300 mt-0.5 font-medium">Borrowed 15m</p>
             )}
           </div>
@@ -492,7 +501,7 @@ export function StudentMentorChat() {
                     </div>
                   </div>
 
-                  {usedMins >= allocatedMins && !isBorrowed && (
+                  {!isBetaUnlimited && usedMins >= allocatedMins && !isBorrowed && (
                     <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer text-xs text-amber-900">
                       <input
                         type="checkbox"
