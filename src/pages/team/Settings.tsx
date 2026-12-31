@@ -59,7 +59,7 @@ import ZohoSetupDiagnosticsPanel from '@/components/ZohoSetupDiagnosticsPanel';
 import SuggestedSchedulerRulesCard from '@/components/SuggestedSchedulerRulesCard';
 import PortalBrandingSettingsCard from '@/components/PortalBrandingSettingsCard';
 
-type TabType = 'branding' | 'staff' | 'permissions' | 'student_visibility' | 'counselling_rules' | 'taxonomies' | 'modules_terms' | 'communications' | 'calendar' | 'billing' | 'developer' | 'audit';
+type TabType = 'branding' | 'staff' | 'permissions' | 'student_visibility' | 'counselling_rules' | 'taxonomies' | 'modules_terms' | 'communications' | 'calendar' | 'billing' | 'developer' | 'beta' | 'audit';
 type Scope = 'Global Scope' | 'Assigned Scope' | 'Read-Only Scope' | 'Enabled' | 'None' | null;
 
 export default function TeamSettings() {
@@ -887,6 +887,7 @@ export default function TeamSettings() {
               {
                 group: 'System & Security',
                 tabs: [
+                  { id: 'beta' as const, label: 'Beta Testing Mode', icon: Shield },
                   { id: 'developer' as const, label: 'System & API Controls', icon: Code },
                   { id: 'audit' as const, label: 'Security Audit Logs', icon: Activity },
                 ],
@@ -1147,7 +1148,7 @@ export default function TeamSettings() {
                    onChange={e => { setSelectedRoleForPerms(e.target.value); setRoleActionError(''); }}
                    className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm w-full sm:w-auto text-slate-900"
                  >
-                   {roles.map(r => <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>)}
+                   {roles.filter(r => r !== 'STUDENT_ACCESS' && r !== 'STUDENT').map(r => <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>)}
                  </select>
                </div>
                <div className="flex items-center gap-2">
@@ -2646,159 +2647,6 @@ export default function TeamSettings() {
                    </Button>
                  </div>
                </div>
-
-               {/* Beta Testing Mode (Testing Only) */}
-               <div className="p-5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-4">
-                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                   <div>
-                     <div className="flex items-center gap-2">
-                       <span className="font-bold text-slate-900 text-sm">Beta Testing Mode</span>
-                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-600 text-white">
-                         Testing Only
-                       </span>
-                     </div>
-                     <p className="text-xs text-slate-600 mt-0.5">
-                       Selected users get unlimited options with no restrictions (unlimited Mentor Chat, all modules/tabs unlocked, bypass maintenance) strictly for testing.
-                     </p>
-                   </div>
-                   <button
-                     type="button"
-                     onClick={() => {
-                       const nextVal = !draftConfig.beta.enabled;
-                       const next: PlatformConfig = {
-                         ...draftConfig,
-                         beta: { ...draftConfig.beta, enabled: nextVal },
-                       };
-                       void persistPlatformConfig(next, `${nextVal ? 'Enabled' : 'Disabled'} Beta Testing Mode`);
-                     }}
-                     className={cn("w-12 h-6 rounded-full relative transition-colors duration-200 shrink-0", draftConfig.beta.enabled ? "bg-indigo-600" : "bg-slate-300")}
-                   >
-                     <span className={cn("absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200", draftConfig.beta.enabled ? "translate-x-6" : "")} />
-                   </button>
-                 </div>
-
-                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                   {(
-                     [
-                       { key: 'unlimitedMentorChat' as const, label: 'Unlimited Mentor Chat' },
-                       { key: 'bypassModuleLocks' as const, label: 'Unlock All Modules' },
-                       { key: 'bypassTabRestrictions' as const, label: 'Bypass Tab & Maintenance Locks' },
-                     ]
-                   ).map((cap) => {
-                     const checked = draftConfig.beta[cap.key];
-                     return (
-                       <label key={cap.key} className="flex items-center gap-2 p-2.5 rounded-lg bg-white border border-indigo-100 text-xs font-semibold text-slate-700 cursor-pointer">
-                         <input
-                           type="checkbox"
-                           checked={checked}
-                           onChange={() => {
-                             const next: PlatformConfig = {
-                               ...draftConfig,
-                               beta: { ...draftConfig.beta, [cap.key]: !checked },
-                             };
-                             void persistPlatformConfig(next, `Updated beta capability: ${cap.label}`);
-                           }}
-                           className="rounded border-slate-300 text-indigo-600"
-                         />
-                         <span>{cap.label}</span>
-                       </label>
-                     );
-                   })}
-                 </div>
-
-                 <div className="space-y-2 pt-2 border-t border-indigo-200/60">
-                   <label className="text-xs font-bold text-slate-700 block">
-                     Selected Beta Testers ({draftConfig.beta.userEmails.length})
-                   </label>
-                   <div className="flex flex-wrap gap-1.5">
-                     {draftConfig.beta.userEmails.map((em) => (
-                       <span key={em} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-xs font-semibold text-indigo-800">
-                         {em}
-                         <button
-                           type="button"
-                           onClick={() => {
-                             const next: PlatformConfig = {
-                               ...draftConfig,
-                               beta: {
-                                 ...draftConfig.beta,
-                                 userEmails: draftConfig.beta.userEmails.filter((x) => x !== em),
-                               },
-                             };
-                             void persistPlatformConfig(next, `Removed beta tester: ${em}`);
-                           }}
-                           className="text-indigo-400 hover:text-rose-600 font-bold"
-                         >
-                           ×
-                         </button>
-                       </span>
-                     ))}
-                     {draftConfig.beta.userEmails.length === 0 && (
-                       <span className="text-xs text-slate-500">No beta testers added yet.</span>
-                     )}
-                   </div>
-
-                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                     <select
-                       value=""
-                       onChange={(e) => {
-                         const picked = e.target.value.trim().toLowerCase();
-                         if (!picked || draftConfig.beta.userEmails.includes(picked)) return;
-                         const next: PlatformConfig = {
-                           ...draftConfig,
-                           beta: {
-                             ...draftConfig.beta,
-                             userEmails: [...draftConfig.beta.userEmails, picked],
-                           },
-                         };
-                         void persistPlatformConfig(next, `Added beta tester: ${picked}`);
-                       }}
-                       className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium"
-                     >
-                       <option value="">+ Quick-add Staff or Student...</option>
-                       {staff.map((st) => (
-                         <option key={`st-${st.id}`} value={st.email?.toLowerCase()}>
-                           Staff: {st.name} ({st.email})
-                         </option>
-                       ))}
-                       {students.map((stu) => (
-                         <option key={`stu-${stu.id}`} value={stu.email?.toLowerCase()}>
-                           Student: {stu.name} ({stu.email})
-                         </option>
-                       ))}
-                     </select>
-
-                     <div className="flex gap-2">
-                       <input
-                         type="email"
-                         value={newBetaEmailInput}
-                         onChange={(e) => setNewBetaEmailInput(e.target.value)}
-                         placeholder="Or type tester email..."
-                         className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
-                       />
-                       <Button
-                         type="button"
-                         size="sm"
-                         variant="outline"
-                         onClick={() => {
-                           const em = newBetaEmailInput.trim().toLowerCase();
-                           if (!em || draftConfig.beta.userEmails.includes(em)) return;
-                           const next: PlatformConfig = {
-                             ...draftConfig,
-                             beta: {
-                               ...draftConfig.beta,
-                               userEmails: [...draftConfig.beta.userEmails, em],
-                             },
-                           };
-                           setNewBetaEmailInput('');
-                           void persistPlatformConfig(next, `Added beta tester: ${em}`);
-                         }}
-                       >
-                         <Plus className="w-3.5 h-3.5" />
-                       </Button>
-                     </div>
-                   </div>
-                 </div>
-               </div>
              </CardContent>
            </Card>
 
@@ -2868,6 +2716,161 @@ export default function TeamSettings() {
               </CardContent>
             </Card>
         </div>
+      )}
+
+      {activeTab === 'beta' && (
+        <Card className="border-indigo-200 shadow-sm overflow-hidden">
+          <CardHeader className="bg-indigo-50/60 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <CardTitle className="text-base font-bold text-slate-900">Beta Testing Mode</CardTitle>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-600 text-white">
+                  Testing Only
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                Selected users get unlimited options with no restrictions (unlimited Mentor Chat, all modules/tabs unlocked, bypass maintenance) strictly for testing.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nextVal = !draftConfig.beta.enabled;
+                const next: PlatformConfig = {
+                  ...draftConfig,
+                  beta: { ...draftConfig.beta, enabled: nextVal },
+                };
+                void persistPlatformConfig(next, `${nextVal ? 'Enabled' : 'Disabled'} Beta Testing Mode`);
+              }}
+              className={cn("w-12 h-6 rounded-full relative transition-colors duration-200 shrink-0", draftConfig.beta.enabled ? "bg-indigo-600" : "bg-slate-300")}
+            >
+              <span className={cn("absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200", draftConfig.beta.enabled ? "translate-x-6" : "")} />
+            </button>
+          </CardHeader>
+          <CardContent className="p-6 space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(
+                [
+                  { key: 'unlimitedMentorChat' as const, label: 'Unlimited Mentor Chat' },
+                  { key: 'bypassModuleLocks' as const, label: 'Unlock All Modules' },
+                  { key: 'bypassTabRestrictions' as const, label: 'Bypass Tab & Maintenance Locks' },
+                ]
+              ).map((cap) => {
+                const checked = draftConfig.beta[cap.key];
+                return (
+                  <label key={cap.key} className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {
+                        const next: PlatformConfig = {
+                          ...draftConfig,
+                          beta: { ...draftConfig.beta, [cap.key]: !checked },
+                        };
+                        void persistPlatformConfig(next, `Updated beta capability: ${cap.label}`);
+                      }}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    <span>{cap.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="space-y-3 pt-3 border-t border-slate-200">
+              <label className="text-xs font-bold text-slate-700 block">
+                Selected Beta Testers ({draftConfig.beta.userEmails.length})
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {draftConfig.beta.userEmails.map((em) => (
+                  <span key={em} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-800">
+                    {em}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: PlatformConfig = {
+                          ...draftConfig,
+                          beta: {
+                            ...draftConfig.beta,
+                            userEmails: draftConfig.beta.userEmails.filter((x) => x !== em),
+                          },
+                        };
+                        void persistPlatformConfig(next, `Removed beta tester: ${em}`);
+                      }}
+                      className="text-indigo-400 hover:text-rose-600 font-bold"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {draftConfig.beta.userEmails.length === 0 && (
+                  <span className="text-xs text-slate-500">No beta testers added yet.</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const picked = e.target.value.trim().toLowerCase();
+                    if (!picked || draftConfig.beta.userEmails.includes(picked)) return;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      beta: {
+                        ...draftConfig.beta,
+                        userEmails: [...draftConfig.beta.userEmails, picked],
+                      },
+                    };
+                    void persistPlatformConfig(next, `Added beta tester: ${picked}`);
+                  }}
+                  className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium"
+                >
+                  <option value="">+ Quick-add Staff or Student...</option>
+                  {staff.map((st) => (
+                    <option key={`st-${st.id}`} value={st.email?.toLowerCase()}>
+                      Staff: {st.name} ({st.email})
+                    </option>
+                  ))}
+                  {students.map((stu) => (
+                    <option key={`stu-${stu.id}`} value={stu.email?.toLowerCase()}>
+                      Student: {stu.name} ({stu.email})
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={newBetaEmailInput}
+                    onChange={(e) => setNewBetaEmailInput(e.target.value)}
+                    placeholder="Or type tester email..."
+                    className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const em = newBetaEmailInput.trim().toLowerCase();
+                      if (!em || draftConfig.beta.userEmails.includes(em)) return;
+                      const next: PlatformConfig = {
+                        ...draftConfig,
+                        beta: {
+                          ...draftConfig.beta,
+                          userEmails: [...draftConfig.beta.userEmails, em],
+                        },
+                      };
+                      setNewBetaEmailInput('');
+                      void persistPlatformConfig(next, `Added beta tester: ${em}`);
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {activeTab === 'audit' && (

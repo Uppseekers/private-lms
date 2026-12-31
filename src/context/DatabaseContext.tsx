@@ -115,6 +115,7 @@ const permissionCategoriesTemplate: PermissionCategory[] = [
     items: [
       { id: 'tab_dashboard', name: 'Dashboard Tab', enabled: true, scope: null },
       { id: 'tab_launchpad', name: 'Launchpad Tab', enabled: true, scope: null },
+      { id: 'tab_mentor_chat', name: 'Mentor Chat Manager Tab', enabled: true, scope: null },
       { id: 'tab_batches', name: 'Batches & Cohorts Tab', enabled: true, scope: null },
       { id: 'tab_scheduler', name: 'Class Scheduler Tab', enabled: true, scope: null },
       { id: 'tab_capacity_scheduler', name: 'Capacity Scheduler Tab', enabled: true, scope: null },
