@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MessageSquare, CheckCircle2, XCircle, Globe, Calendar, Clock, Send, Image as ImageIcon, RefreshCw, Users, Shield, Award } from 'lucide-react';
+import { MessageSquare, CheckCircle2, XCircle, Globe, Calendar, Clock, Send, Image as ImageIcon, RefreshCw, Users, Shield, Award, Lock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useDatabase } from '@/context/DatabaseContext';
@@ -13,11 +13,43 @@ export default function TeamMentorChatManager() {
   const [activeTab, setActiveTab] = useState<'sessions' | 'mentors'>('sessions');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
-  // Response state for decline & discard modals
+  // Response state for claim (hour -> 15m slot), decline & discard modals
   const [declineAltTime, setDeclineAltTime] = useState('Tomorrow Evening');
   const [decliningSessionId, setDecliningSessionId] = useState<string | null>(null);
+  const [claimingSessionId, setClaimingSessionId] = useState<string | null>(null);
+  const [selectedClaimHour, setSelectedClaimHour] = useState<string | null>(null);
+  const [selectedClaimSlot, setSelectedClaimSlot] = useState<string | null>(null);
   const [confirmDiscardId, setConfirmDiscardId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const getHoursForTimeSlot = (slot: string): { label: string; startHour24: number }[] => {
+    if ((slot || '').toLowerCase().includes('evening')) {
+      return [
+        { label: '5 PM – 6 PM', startHour24: 17 },
+        { label: '6 PM – 7 PM', startHour24: 18 },
+        { label: '7 PM – 8 PM', startHour24: 19 },
+      ];
+    }
+    return [
+      { label: '9 AM – 10 AM', startHour24: 9 },
+      { label: '10 AM – 11 AM', startHour24: 10 },
+      { label: '11 AM – 12 PM', startHour24: 11 },
+    ];
+  };
+
+  const getQuarterSlotsForHour = (startHour24: number): string[] => {
+    const fmt = (h24: number, min: number) => {
+      const suffix = h24 >= 12 ? 'PM' : 'AM';
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      return `${h12}:${String(min).padStart(2, '0')} ${suffix}`;
+    };
+    return [
+      `${fmt(startHour24, 0)} - ${fmt(startHour24, 15)}`,
+      `${fmt(startHour24, 15)} - ${fmt(startHour24, 30)}`,
+      `${fmt(startHour24, 30)} - ${fmt(startHour24, 45)}`,
+      `${fmt(startHour24, 45)} - ${fmt(startHour24 + 1, 0)}`,
+    ];
+  };
 
   // Chat message state
   const [messageText, setMessageText] = useState('');
@@ -47,7 +79,13 @@ export default function TeamMentorChatManager() {
     return () => clearInterval(interval);
   }, []);
 
-  const handleCliqAction = async (sessionId: string, action: 'confirm' | 'decline', alternativeTime?: string) => {
+  const handleCliqAction = async (
+    sessionId: string,
+    action: 'confirm' | 'decline',
+    alternativeTime?: string,
+    scheduledHour?: string,
+    scheduledSlot?: string
+  ) => {
     try {
       const mentorName = currentUser?.name || 'Assigned Mentor';
       const idToken = await getFirebaseIdToken();
@@ -62,12 +100,17 @@ export default function TeamMentorChatManager() {
           action,
           mentorName,
           alternativeTime: alternativeTime || declineAltTime,
+          scheduledHour,
+          scheduledSlot,
         }),
       });
       const data = await res.json();
       if (data.ok) {
         fetchSessions();
         setDecliningSessionId(null);
+        setClaimingSessionId(null);
+        setSelectedClaimHour(null);
+        setSelectedClaimSlot(null);
       }
     } catch (err) {
       console.error('Failed to process action', err);
@@ -252,35 +295,124 @@ export default function TeamMentorChatManager() {
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {s.status === 'pending_dispatch' ? 'Dispatched to Cliq' : s.status}
+                        {s.status === 'pending_dispatch' ? 'Pending Claim' : s.status}
                       </span>
                     </div>
                     <p className="text-xs text-indigo-600 font-semibold mb-1 flex items-center gap-1">
-                      <Globe className="w-3 h-3" /> Target Country: {s.targetCountry}
+                      <Globe className="w-3 h-3" /> University Region: {s.targetCountry}
                     </p>
                     <p className="text-[11px] text-slate-600 mb-2">
-                      {s.preferredDate} • {s.timeSlot} • {s.durationMinutes}m ({s.isExtended ? 'Extended +15m' : 'Standard 15m'})
+                      {s.preferredDate} • {s.scheduledSlot ? `${s.scheduledSlot} (Confirmed)` : s.timeSlot} • {s.durationMinutes}m
                     </p>
 
                     {s.status === 'pending_dispatch' && (
-                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
                         <Button
                           size="sm"
-                          onClick={() => handleCliqAction(s.id, 'confirm')}
+                          onClick={() => {
+                            setClaimingSessionId(s.id);
+                            setDecliningSessionId(null);
+                            setSelectedClaimHour(null);
+                            setSelectedClaimSlot(null);
+                          }}
                           className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-7 px-3 font-bold"
                         >
-                          <CheckCircle2 className="w-3 h-3 mr-1" /> Cliq Confirm
+                          <CheckCircle2 className="w-3 h-3 mr-1" /> Claim & Schedule
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => setDecliningSessionId(s.id)}
+                          onClick={() => {
+                            setDecliningSessionId(s.id);
+                            setClaimingSessionId(null);
+                          }}
                           className="border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] h-7 px-3 font-bold"
                         >
-                          <XCircle className="w-3 h-3 mr-1" /> Cliq Decline
+                          <XCircle className="w-3 h-3 mr-1" /> Decline / Re-route
                         </Button>
                       </div>
                     )}
+
+                    {claimingSessionId === s.id && (() => {
+                      const hourOptions = getHoursForTimeSlot(s.timeSlot);
+                      const chosenHourObj = hourOptions.find((h) => h.label === selectedClaimHour) || null;
+                      const quarterSlots = chosenHourObj ? getQuarterSlotsForHour(chosenHourObj.startHour24) : [];
+                      return (
+                        <div className="mt-3 p-3 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-2.5" onClick={(e) => e.stopPropagation()}>
+                          <p className="text-[11px] font-bold text-emerald-950">
+                            1. Select Hour from {s.timeSlot}:
+                          </p>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {hourOptions.map((hr) => (
+                              <button
+                                key={hr.label}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedClaimHour(hr.label);
+                                  setSelectedClaimSlot(null);
+                                }}
+                                className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                                  selectedClaimHour === hr.label
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-white text-slate-700 border-emerald-200 hover:bg-emerald-100/50'
+                                }`}
+                              >
+                                {hr.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {chosenHourObj && (
+                            <div className="space-y-1.5 pt-1 border-t border-emerald-200/70">
+                              <p className="text-[11px] font-bold text-emerald-950">
+                                2. Select 15-Minute Slot ({chosenHourObj.label}):
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {quarterSlots.map((qs) => (
+                                  <button
+                                    key={qs}
+                                    type="button"
+                                    onClick={() => setSelectedClaimSlot(qs)}
+                                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                                      selectedClaimSlot === qs
+                                        ? 'bg-indigo-600 text-white border-indigo-600'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                                    }`}
+                                  >
+                                    {qs}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex justify-end gap-2 pt-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setClaimingSessionId(null);
+                                setSelectedClaimHour(null);
+                                setSelectedClaimSlot(null);
+                              }}
+                              className="text-[10px] h-7"
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={!selectedClaimHour || !selectedClaimSlot}
+                              onClick={() =>
+                                handleCliqAction(s.id, 'confirm', undefined, selectedClaimHour || undefined, selectedClaimSlot || undefined)
+                              }
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] h-7 font-bold"
+                            >
+                              Confirm & Unlock Chat
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {decliningSessionId === s.id && (
                       <div className="mt-3 p-3 bg-rose-50 rounded-lg border border-rose-200 space-y-2" onClick={(e) => e.stopPropagation()}>
@@ -330,17 +462,18 @@ export default function TeamMentorChatManager() {
             {activeSession ? (
               <Card className="h-[600px] flex flex-col border border-slate-200 shadow-md">
                 <CardHeader className="border-b bg-slate-50/50 py-3 px-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
                       <CardTitle className="text-sm font-bold text-slate-900">
                         Chat with {activeSession.studentName} ({activeSession.targetCountry})
                       </CardTitle>
                       <CardDescription className="text-xs text-slate-500">
                         Assigned Mentor: {activeSession.assignedMentorName || currentUser?.name || 'Mentor'}
+                        {activeSession.scheduledSlot ? ` • Slot: ${activeSession.preferredDate} (${activeSession.scheduledSlot})` : ''}
                       </CardDescription>
                     </div>
-                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
-                      {activeSession.status === 'confirmed' ? '🟢 Active Session' : '⏳ Pending Confirmation'}
+                    <span className={`text-xs font-bold px-2.5 py-1 rounded-lg ${activeSession.status === 'confirmed' ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'}`}>
+                      {activeSession.status === 'confirmed' ? 'Unlocked' : 'Locked'}
                     </span>
                   </div>
                 </CardHeader>
@@ -375,29 +508,38 @@ export default function TeamMentorChatManager() {
                   )}
                 </CardContent>
                 <div className="p-3 border-t bg-white">
-                  {imageAttachment && (
-                    <div className="mb-2 flex items-center gap-2 bg-slate-100 p-2 rounded-xl">
-                      <img src={imageAttachment} alt="Preview" className="w-10 h-10 object-cover rounded-lg" />
-                      <span className="text-xs text-slate-700 truncate flex-1">Image attached</span>
-                      <button onClick={() => setImageAttachment(null)} className="text-xs text-rose-600 font-bold px-2">Remove</button>
+                  {activeSession.status !== 'confirmed' ? (
+                    <div className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+                      <Lock className="w-4 h-4 shrink-0" />
+                      <span>Chat is locked. Click &quot;Claim &amp; Schedule&quot; on the left to pick a 15-minute slot and unlock messaging.</span>
                     </div>
+                  ) : (
+                    <>
+                      {imageAttachment && (
+                        <div className="mb-2 flex items-center gap-2 bg-slate-100 p-2 rounded-xl">
+                          <img src={imageAttachment} alt="Preview" className="w-10 h-10 object-cover rounded-lg" />
+                          <span className="text-xs text-slate-700 truncate flex-1">Image attached</span>
+                          <button onClick={() => setImageAttachment(null)} className="text-xs text-rose-600 font-bold px-2">Remove</button>
+                        </div>
+                      )}
+                      <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+                        <label className="p-2 text-slate-500 hover:text-indigo-600 cursor-pointer rounded-xl hover:bg-slate-100 transition">
+                          <ImageIcon className="w-5 h-5" />
+                          <input type="file" accept="image/*" onChange={handleImageSelect} className="hidden" />
+                        </label>
+                        <input
+                          type="text"
+                          value={messageText}
+                          onChange={(e) => setMessageText(e.target.value)}
+                          placeholder="Type a message as mentor..."
+                          className="flex-1 px-3 py-2 bg-slate-100 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <Button type="submit" disabled={isSending || (!messageText.trim() && !imageAttachment)} size="sm" className="bg-indigo-600 hover:bg-indigo-700 text-white h-9 px-4">
+                          <Send className="w-3.5 h-3.5" />
+                        </Button>
+                      </form>
+                    </>
                   )}
-                  <form onSubmit={handleSendMessage} className="flex items-center gap-2">
-                    <label className="p-2 text-slate-500 hover:text-indigo-600 cursor-pointer rounded-xl hover:bg-slate-100 transition">
-                      <ImageIcon className="w-5 h-5" />
-                      <input type="file" accept="image/*" onChange={handleImageSelect} className="hidden" />
-                    </label>
-                    <input
-                      type="text"
-                      value={messageText}
-                      onChange={(e) => setMessageText(e.target.value)}
-                      placeholder="Type a message as mentor..."
-                      className="flex-1 px-3 py-2 bg-slate-100 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <Button type="submit" disabled={isSending || (!messageText.trim() && !imageAttachment)} size="sm" className="bg-indigo-600 hover:bg-indigo-700 text-white h-9 px-4">
-                      <Send className="w-3.5 h-3.5" />
-                    </Button>
-                  </form>
                 </div>
               </Card>
             ) : (

@@ -1993,7 +1993,7 @@ function createExpressApp(options?: {
     return requireAuth(req as AuthRequest, res, next);
   }, async (req, res) => {
     try {
-      const { sessionId, action, mentorName, alternativeTime } = req.body;
+      const { sessionId, action, mentorName, alternativeTime, scheduledHour, scheduledSlot } = req.body;
       if (!sessionId) return res.status(400).json({ error: "sessionId required" });
 
       const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
@@ -2003,14 +2003,17 @@ function createExpressApp(options?: {
       if (action === 'confirm') {
         session.status = 'confirmed';
         session.assignedMentorName = mentorName || 'Assigned Mentor';
+        if (scheduledHour) session.scheduledHour = String(scheduledHour);
+        if (scheduledSlot) session.scheduledSlot = String(scheduledSlot);
         session.updatedAt = new Date().toISOString();
+        const slotText = scheduledSlot ? ` for ${session.preferredDate} (${scheduledSlot})` : '';
         session.messages.push({
           id: `MSG-${Date.now()}`,
           sessionId,
           senderId: 'system',
           senderName: 'System',
           senderRole: 'system',
-          message: `Chat request confirmed by ${session.assignedMentorName}! Session is now active.`,
+          message: `Chat confirmed by ${session.assignedMentorName}${slotText}. Session is now unlocked!`,
           timestamp: new Date().toISOString()
         });
 
@@ -2066,6 +2069,9 @@ function createExpressApp(options?: {
       const sessionsMap = await sysKvGet<Record<string, any>>("mentor_chat_sessions", {});
       const session = sessionsMap[sessionId];
       if (!session) return res.status(404).json({ error: "Session not found" });
+      if (session.status !== 'confirmed') {
+        return res.status(403).json({ error: "Chat is locked until the mentor confirms an exact 15-minute slot." });
+      }
 
       const senderName = req.user?.name || req.user?.email?.split('@')[0] || 'User';
       const senderRole = ((req.user?.role || '').toUpperCase() === 'STUDENT') ? 'student' : 'mentor';

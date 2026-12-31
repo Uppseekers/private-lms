@@ -678,6 +678,8 @@ export interface MentorChatSession {
   targetCountry: string;
   preferredDate: 'Today' | 'Tomorrow' | string;
   timeSlot: 'Morning (9 AM - 12 PM)' | 'Evening (5 PM - 8 PM)' | string;
+  scheduledHour?: string;
+  scheduledSlot?: string;
   status: 'pending_dispatch' | 'confirmed' | 'declined' | 'completed';
   assignedMentorId?: string;
   assignedMentorName?: string;
