@@ -11,12 +11,16 @@
   body,
   #root {
     width: 100%;
-    max-width: 100%;
-    overflow-x: clip;
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
     touch-action: manipulation;
+  }
+
+  @media (max-width: 639px) {
+    html {
+      font-size: 13.5px;
+    }
   }
 
   main,

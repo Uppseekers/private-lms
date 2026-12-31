@@ -582,7 +582,7 @@ export default function StudentDashboard() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* HEADER BAR */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
             Welcome back, {student?.name || 'Student'}! 👋
@@ -626,7 +626,7 @@ export default function StudentDashboard() {
                 <Bell className="w-4 h-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <CardTitle className="text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
                   Notifications & Counselor Action Items
                   {unreadCount > 0 && (
                     <span className="bg-rose-500 text-white font-extrabold text-[10px] px-2 py-0.5 rounded-full shadow-2xs">
@@ -640,7 +640,7 @@ export default function StudentDashboard() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between sm:justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
               <div className="flex gap-1 bg-slate-100/80 p-1 rounded-xl">
                 {(['ALL', 'UNREAD', 'URGENT'] as const).map(filter => (
                   <button

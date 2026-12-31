@@ -954,7 +954,7 @@ export default function AppLayout() {
 
               {/* Notification Dropdown Panel */}
               {isNotificationOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2 sm:w-96 max-h-[75dvh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
                   {/* Header */}
                   <div className="p-3.5 bg-slate-50/90 border-b border-slate-100 flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -1122,7 +1122,7 @@ export default function AppLayout() {
               </button>
 
               {isUserMenuOpen && (
-                <div className="absolute right-0 mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                <div className="fixed right-3 top-16 sm:absolute sm:right-0 sm:top-auto sm:mt-2 w-56 max-w-[calc(100vw-24px)] bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-4 py-3 bg-slate-50 border-b border-slate-100">
                     <p className="text-xs font-bold text-slate-900 truncate">{accountName}</p>
                     <p className="text-[11px] text-slate-500 truncate">{currentUser?.email || ''}</p>
@@ -1376,7 +1376,7 @@ export default function AppLayout() {
         )}
 
         {/* Content View Container */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 sm:p-6 lg:p-8 flex flex-col gap-5 sm:gap-8 bg-slate-50 w-full max-w-full min-w-0">
+        <div className="flex-1 overflow-y-auto overflow-x-auto scroll-touch p-3 sm:p-6 lg:p-8 flex flex-col gap-4 sm:gap-8 bg-slate-50 w-full min-w-0">
           {notifPermission === 'default' && !notifPromptDismissed && (
             <div className="rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div className="flex items-center gap-3 min-w-0">
