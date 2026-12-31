@@ -1,0 +1,8 @@
+{
+  "firestore": {
+    "databaseId": "ai-studio-uppseeekersstude-b87d90a0-49bf-4266-9b2c-411586d81e1b",
+    "rules": "firestore.rules",
+    "edition": "ENTERPRISE",
+    "dataAccessMode": "FIRESTORE_NATIVE"
+  }
+}

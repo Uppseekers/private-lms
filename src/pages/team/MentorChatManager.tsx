@@ -13,9 +13,11 @@ export default function TeamMentorChatManager() {
   const [activeTab, setActiveTab] = useState<'sessions' | 'mentors'>('sessions');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
-  // Response state for decline modal
+  // Response state for decline & discard modals
   const [declineAltTime, setDeclineAltTime] = useState('Tomorrow Evening');
   const [decliningSessionId, setDecliningSessionId] = useState<string | null>(null);
+  const [confirmDiscardId, setConfirmDiscardId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Chat message state
   const [messageText, setMessageText] = useState('');
@@ -48,9 +50,13 @@ export default function TeamMentorChatManager() {
   const handleCliqAction = async (sessionId: string, action: 'confirm' | 'decline', alternativeTime?: string) => {
     try {
       const mentorName = currentUser?.name || 'Assigned Mentor';
+      const idToken = await getFirebaseIdToken();
       const res = await fetch('/api/mentor-chat/cliq-callback', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           sessionId,
           action,
@@ -75,8 +81,14 @@ export default function TeamMentorChatManager() {
   };
 
   const handleDiscardSession = async (sessionId: string) => {
-    console.log("Discard session requested:", sessionId);
-    if (!window.confirm('Are you sure you want to discard this chat session?')) return;
+    setConfirmDiscardId(sessionId);
+  };
+
+  const confirmDiscardSession = async () => {
+    if (!confirmDiscardId) return;
+    const sessionId = confirmDiscardId;
+    setConfirmDiscardId(null);
+    setActionError(null);
     try {
       const idToken = await getFirebaseIdToken();
       const res = await fetch(`/api/mentor-chat/session/${sessionId}`, {
@@ -84,17 +96,15 @@ export default function TeamMentorChatManager() {
         headers: { Authorization: `Bearer ${idToken}` },
       });
       const data = await res.json();
-      console.log("Discard response:", data);
       if (data.ok) {
         setSessions(prev => prev.filter(s => s.id !== sessionId));
         if (activeSessionId === sessionId) setActiveSessionId(null);
         await fetchSessions();
       } else {
-        alert(data.error || 'Failed to discard session.');
+        setActionError(data.error || 'Failed to discard session.');
       }
     } catch (err: any) {
-      console.error("Discard error:", err);
-      alert(err?.message || 'Network error discarding session.');
+      setActionError(err?.message || 'Network error discarding session.');
     }
   };
 
@@ -147,7 +157,7 @@ export default function TeamMentorChatManager() {
     <div className="max-w-7xl mx-auto p-6 space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 to-indigo-950 p-6 rounded-2xl text-white shadow-xl">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Mentor Chat & Zoho Cliq Dispatch Manager</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">Mentor Chat</h1>
           <p className="text-slate-300 text-xs mt-1">
             Manage mentor designations, student chat requests, confirm sessions, or decline with alternative times (Rapido-style silent re-routing).
           </p>
@@ -398,6 +408,32 @@ export default function TeamMentorChatManager() {
                 </div>
               </Card>
             )}
+          </div>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl flex items-center justify-between">
+          <span>{actionError}</span>
+          <button onClick={() => setActionError(null)} className="text-rose-500 hover:text-rose-700 font-bold ml-4">Dismiss</button>
+        </div>
+      )}
+
+      {confirmDiscardId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Discard Chat Session?</h3>
+            <p className="text-xs text-slate-600">
+              This will permanently remove the selected mentor chat session. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setConfirmDiscardId(null)}>
+                Cancel
+              </Button>
+              <Button size="sm" className="bg-rose-600 hover:bg-rose-700 text-white" onClick={confirmDiscardSession}>
+                Discard Session
+              </Button>
+            </div>
           </div>
         </div>
       )}

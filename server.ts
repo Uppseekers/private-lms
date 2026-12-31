@@ -728,6 +728,14 @@ function createExpressApp(options?: {
     }
   };
 
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("X-DNS-Prefetch-Control", "off");
+    next();
+  });
+
   app.use(express.json({ limit: "50mb" }));
 
   // Lazy single-flight schema introspection only when SQL is configured (skip on health & Zoho OAuth routes)
@@ -1976,7 +1984,14 @@ function createExpressApp(options?: {
     }
   });
 
-  app.post("/api/mentor-chat/cliq-callback", async (req, res) => {
+  app.post("/api/mentor-chat/cliq-callback", async (req, res, next) => {
+    const callbackSecret = (process.env.ZOHO_CLIQ_CALLBACK_SECRET || "").trim();
+    const providedSecret = String(req.headers["x-cliq-secret"] || req.body?.secret || "").trim();
+    if (callbackSecret && providedSecret && providedSecret === callbackSecret) {
+      return next();
+    }
+    return requireAuth(req as AuthRequest, res, next);
+  }, async (req, res) => {
     try {
       const { sessionId, action, mentorName, alternativeTime } = req.body;
       if (!sessionId) return res.status(400).json({ error: "sessionId required" });
@@ -2726,9 +2741,13 @@ Provide your response in two clearly labeled sections using Markdown:
     }
   });
 
-  app.get("/api/data", async (req, res) => {
+  app.get("/api/data", requireAuth, async (req: AuthRequest, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     try {
+      const allowed = await isVerifiedPortalManager(req);
+      if (!allowed) {
+        return res.status(403).json({ error: "Forbidden: Only Admins and Category Managers can export full portal data." });
+      }
       const allUsers = await readAllUsersSafe();
       const validUserIds = new Set(allUsers.map((u) => u.id));
       const allStudentsData = await readAllStudentsDataSafe();
@@ -2768,7 +2787,7 @@ Provide your response in two clearly labeled sections using Markdown:
           studentsByKey.set(key, ks);
         }
       }
-      const students = Array.from(studentsByKey.values());
+      const students = Array.from(studentsByKey.values()).map(({ password: _pwd, ...rest }) => rest);
 
       const staffByKey = new Map<string, any>();
       allStaffData.forEach(sd => {
@@ -2779,7 +2798,6 @@ Provide your response in two clearly labeled sections using Markdown:
           id: u?.uid || `STAFF-${sd.id}`,
           name: u?.name || 'Staff Member',
           email: u?.email || '',
-          password: u?.password || '',
           role: resolvedRole,
           students: sd.students || 'All',
           status: sd.status || 'Active'
@@ -2799,7 +2817,6 @@ Provide your response in two clearly labeled sections using Markdown:
               id: u.uid || `STAFF-${u.id}`,
               name: u.name || 'Staff Member',
               email: u.email || '',
-              password: u.password || '',
               role: resolvedRole,
               students: 'All',
               status: 'Active'
@@ -2812,10 +2829,11 @@ Provide your response in two clearly labeled sections using Markdown:
         if (!kst?.id || isSysKvUid(kst.id)) continue;
         const key = normEmail(kst.email) || kst.id;
         if (!staffByKey.has(key)) {
-          staffByKey.set(key, kst);
+          const { password: _pwd, ...cleanStaff } = kst;
+          staffByKey.set(key, cleanStaff);
         }
       }
-      const staff = Array.from(staffByKey.values());
+      const staff = Array.from(staffByKey.values()).map(({ password: _pwd, ...rest }) => rest);
 
       const batches = hasTable("batches_data")
         ? await safeDbQuery(() => db.select().from(batchesData), [])
@@ -2848,7 +2866,7 @@ Provide your response in two clearly labeled sections using Markdown:
   });
 
   // Launchpad Module API Endpoints (Dual-Write: Relational Tables + Day-1 SQL KV Vault)
-  app.get("/api/launchpad/state", async (req, res) => {
+  app.get("/api/launchpad/state", requireAuth, async (req: AuthRequest, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     try {
       const dbSubjects = hasTable("launchpad_subjects")
@@ -6462,7 +6480,20 @@ async function startLocalServer() {
     }
   };
 
-  wss.on("connection", (ws: AliveWebSocket) => {
+  wss.on("connection", async (ws: AliveWebSocket, req: any) => {
+    try {
+      const reqUrl = new URL(req?.url || "/", "http://localhost");
+      const token = (reqUrl.searchParams.get("token") || "").trim();
+      if (!token) {
+        ws.close(4401, "Unauthorized: Missing token");
+        return;
+      }
+      await adminAuth.verifyIdToken(token);
+    } catch {
+      ws.close(4401, "Unauthorized: Invalid token");
+      return;
+    }
+
     ws.isAlive = true;
     if (pgIdleReleaseTimer) {
       clearTimeout(pgIdleReleaseTimer);

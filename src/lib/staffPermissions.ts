@@ -866,6 +866,169 @@ export function getStaffLaunchpadScope(
   return getStaffLaunchpadPermissions(currentUser, launchpadPermissions, permissionsMatrix).studentTabAccess;
 }
 
+export interface TeamNavAccessConfig {
+  href: string;
+  tabKey?: string;
+  permissionKey?: string;
+  categoryKey?: string;
+  adminOnly?: boolean;
+}
+
+export interface StudentNavAccessConfig {
+  href: string;
+  studentTabKey?: string;
+}
+
+export const TEAM_ROUTE_ACCESS_MAP: TeamNavAccessConfig[] = [
+  { href: '/team/dashboard', tabKey: 'tab_dashboard' },
+  { href: '/team/launchpad', tabKey: 'tab_launchpad' },
+  { href: '/team/mentor-chat', tabKey: 'tab_mentor_chat' },
+  { href: '/team/batches', tabKey: 'tab_batches', permissionKey: 'view_past', categoryKey: 'batch' },
+  { href: '/team/scheduler', tabKey: 'tab_scheduler', permissionKey: 'create_class', categoryKey: 'schedule' },
+  { href: '/team/capacity-scheduler', tabKey: 'tab_capacity_scheduler' },
+  { href: '/team/vault', tabKey: 'tab_vault', permissionKey: 'view_vault', categoryKey: 'vault' },
+  { href: '/team/evaluator', tabKey: 'tab_evaluator', permissionKey: 'assign_tasks', categoryKey: 'tasks' },
+  { href: '/team/users', tabKey: 'tab_users', permissionKey: 'view_roster', categoryKey: 'profile' },
+  { href: '/team/reports', tabKey: 'tab_reports', permissionKey: 'view_meeting_reports', categoryKey: 'reports' },
+  { href: '/team/analytics', tabKey: 'tab_analytics' },
+  { href: '/team/universities', tabKey: 'tab_universities', permissionKey: 'add_uni', categoryKey: 'shortlist' },
+  { href: '/team/settings', tabKey: 'tab_settings', permissionKey: 'staff_onboard', categoryKey: 'admin', adminOnly: true },
+];
+
+export const STUDENT_ROUTE_ACCESS_MAP: StudentNavAccessConfig[] = [
+  { href: '/student/dashboard', studentTabKey: 'tab_student_dashboard' },
+  { href: '/student/launchpad', studentTabKey: 'tab_student_launchpad' },
+  { href: '/student/mentor-chat', studentTabKey: 'tab_student_mentor_chat' },
+  { href: '/student/profile', studentTabKey: 'tab_student_profile' },
+  { href: '/student/competency-radar', studentTabKey: 'tab_student_competency_radar' },
+  { href: '/student/universities', studentTabKey: 'tab_student_universities' },
+  { href: '/student/schedules', studentTabKey: 'tab_student_schedules' },
+  { href: '/student/vault', studentTabKey: 'tab_student_vault' },
+  { href: '/student/essays', studentTabKey: 'tab_student_essays' },
+  { href: '/student/tasks', studentTabKey: 'tab_student_tasks' },
+  { href: '/student/activity-log', studentTabKey: 'tab_student_activity_log' },
+];
+
+/**
+ * Evaluates whether a team member can access a specific team navigation item or route.
+ */
+export function canAccessTeamNavItem(
+  item: TeamNavAccessConfig,
+  currentUser?: StaffMember | null,
+  permissionsMatrix?: Record<string, any[]>,
+  launchpadPermissions?: LaunchpadTeamPermission[]
+): boolean {
+  if (!currentUser) return false;
+  if (item.adminOnly && !isUserAdmin(currentUser)) {
+    return false;
+  }
+
+  const roleUpper = (currentUser.role || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const rolePerms = permissionsMatrix ? (permissionsMatrix[currentUser.role] || permissionsMatrix[roleUpper]) : undefined;
+  const tabVisCategory = rolePerms?.find((c: any) => c.id === 'tab_visibility');
+
+  if (tabVisCategory && item.tabKey) {
+    const tabVisItem = tabVisCategory.items?.find((i: any) => i.id === item.tabKey);
+    if (tabVisItem !== undefined) {
+      return Boolean(tabVisItem.enabled);
+    }
+  }
+
+  if (item.href === '/team/launchpad') {
+    const teamLaunchpadPerms = getStaffLaunchpadPermissions(currentUser, launchpadPermissions, permissionsMatrix);
+    return teamLaunchpadPerms.studentTabAccess !== 'none' || teamLaunchpadPerms.editCurriculumAccess !== 'none';
+  }
+
+  if (item.href === '/team/reports') {
+    if (!canStaffAccessReports(currentUser, permissionsMatrix)) {
+      return false;
+    }
+  }
+
+  if (!item.permissionKey || !item.categoryKey) return true;
+
+  if (rolePerms) {
+    const category = rolePerms.find((c: any) => c.id === item.categoryKey);
+    if (category) {
+      const perm = category.items?.find((i: any) => i.id === item.permissionKey);
+      return Boolean(perm && perm.enabled);
+    }
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Evaluates whether a student can access a specific student navigation item or route.
+ */
+export function canAccessStudentNavItem(
+  item: StudentNavAccessConfig,
+  permissionsMatrix?: Record<string, any[]>,
+  studentTabVisibility?: Record<string, { mode: 'general' | 'specific' | 'none'; studentIds: string[] }>,
+  currentUser?: { id?: string; email?: string } | null
+): boolean {
+  if (!item.studentTabKey) return true;
+
+  if (studentTabVisibility && studentTabVisibility[item.studentTabKey]) {
+    const rule = studentTabVisibility[item.studentTabKey];
+    if (rule.mode === 'none') return false;
+    if (rule.mode === 'specific') {
+      if (!currentUser) return false;
+      const uid = (currentUser.id || '').trim().toLowerCase();
+      const uEmail = (currentUser.email || '').trim().toLowerCase();
+      return (rule.studentIds || []).some((sid) => {
+        const clean = sid.trim().toLowerCase();
+        return (uid && clean === uid) || (uEmail && clean === uEmail);
+      });
+    }
+    return true;
+  }
+
+  if (!permissionsMatrix) return true;
+  const studentPerms =
+    permissionsMatrix['STUDENT_ACCESS'] ||
+    permissionsMatrix['STUDENT'] ||
+    permissionsMatrix['Student'];
+  const tabVisCategory = studentPerms?.find((c: any) => c.id === 'tab_visibility');
+  if (tabVisCategory) {
+    const tabVisItem = tabVisCategory.items?.find((i: any) => i.id === item.studentTabKey);
+    if (tabVisItem !== undefined) {
+      return Boolean(tabVisItem.enabled);
+    }
+  }
+  return true;
+}
+
+/**
+ * Route-level guard helper for /team/* paths.
+ */
+export function canAccessTeamRoute(
+  pathname: string,
+  currentUser?: StaffMember | null,
+  permissionsMatrix?: Record<string, any[]>,
+  launchpadPermissions?: LaunchpadTeamPermission[]
+): boolean {
+  const matched = TEAM_ROUTE_ACCESS_MAP.find((r) => pathname === r.href || pathname.startsWith(`${r.href}/`));
+  if (!matched) return true;
+  return canAccessTeamNavItem(matched, currentUser, permissionsMatrix, launchpadPermissions);
+}
+
+/**
+ * Route-level guard helper for /student/* paths.
+ */
+export function canAccessStudentRoute(
+  pathname: string,
+  permissionsMatrix?: Record<string, any[]>,
+  studentTabVisibility?: Record<string, { mode: 'general' | 'specific' | 'none'; studentIds: string[] }>,
+  currentUser?: { id?: string; email?: string } | null
+): boolean {
+  const matched = STUDENT_ROUTE_ACCESS_MAP.find((r) => pathname === r.href || pathname.startsWith(`${r.href}/`));
+  if (!matched) return true;
+  return canAccessStudentNavItem(matched, permissionsMatrix, studentTabVisibility, currentUser);
+}
+
+
 
 
 

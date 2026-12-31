@@ -36,7 +36,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getScopedStudentsForStaff, isUserAdmin, canStaffAccessReports, getStaffLaunchpadPermissions } from '@/lib/staffPermissions';
+import { getScopedStudentsForStaff, isUserAdmin, canStaffAccessReports, getStaffLaunchpadPermissions, canAccessTeamNavItem, canAccessStudentNavItem } from '@/lib/staffPermissions';
 import { Role } from '@/types';
 import { useDatabase } from '@/context/DatabaseContext';
 import { GoogleSheetsSyncModal } from '@/components/GoogleSheetsSyncModal';
@@ -61,17 +61,17 @@ interface SidebarItem {
 }
 
 const studentNavigation: SidebarItem[] = [
-  { name: 'Dashboard', href: '/student/dashboard', icon: LayoutDashboard },
-  { name: 'Launchpad', href: '/student/launchpad', icon: Compass },
+  { name: 'Dashboard', href: '/student/dashboard', icon: LayoutDashboard, studentTabKey: 'tab_student_dashboard' },
+  { name: 'Launchpad', href: '/student/launchpad', icon: Compass, studentTabKey: 'tab_student_launchpad' },
   { name: 'Mentor Chat', href: '/student/mentor-chat', icon: MessageSquare, studentTabKey: 'tab_student_mentor_chat' },
-  { name: 'Profile', href: '/student/profile', icon: User },
-  { name: 'Competency Radar', href: '/student/competency-radar', icon: Target },
-  { name: 'Universities', href: '/student/universities', icon: GraduationCap },
-  { name: 'Schedules', href: '/student/schedules', icon: CalendarDays },
-  { name: 'Document Vault', href: '/student/vault', icon: FolderLock },
-  { name: 'Essay Tool', href: '/student/essays', icon: PenTool },
-  { name: 'Task Manager', href: '/student/tasks', icon: CheckSquare },
-  { name: 'Activity Log', href: '/student/activity-log', icon: Clock },
+  { name: 'Profile', href: '/student/profile', icon: User, studentTabKey: 'tab_student_profile' },
+  { name: 'Competency Radar', href: '/student/competency-radar', icon: Target, studentTabKey: 'tab_student_competency_radar' },
+  { name: 'Universities', href: '/student/universities', icon: GraduationCap, studentTabKey: 'tab_student_universities' },
+  { name: 'Schedules', href: '/student/schedules', icon: CalendarDays, studentTabKey: 'tab_student_schedules' },
+  { name: 'Document Vault', href: '/student/vault', icon: FolderLock, studentTabKey: 'tab_student_vault' },
+  { name: 'Essay Tool', href: '/student/essays', icon: PenTool, studentTabKey: 'tab_student_essays' },
+  { name: 'Task Manager', href: '/student/tasks', icon: CheckSquare, studentTabKey: 'tab_student_tasks' },
+  { name: 'Activity Log', href: '/student/activity-log', icon: Clock, studentTabKey: 'tab_student_activity_log' },
 ];
 
 const teamNavigation: SidebarItem[] = [
@@ -108,6 +108,7 @@ export default function AppLayout() {
   const {
     currentUser,
     permissionsMatrix,
+    studentTabVisibility,
     launchpadPermissions,
     launchpadEnrollments,
     launchpadSubjectReleases,
@@ -119,6 +120,7 @@ export default function AppLayout() {
     events,
     firestoreStatus,
     portalBranding,
+    platformConfig,
     signOutAll,
   } = useDatabase();
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
@@ -129,6 +131,26 @@ export default function AppLayout() {
   useEffect(() => {
     setLogoImgError(false);
   }, [portalBranding.logoUrl]);
+
+  // Enforce configurable idle session timeout from Platform Config
+  useEffect(() => {
+    const timeoutMins = platformConfig?.system?.sessionTimeoutMinutes ?? 60;
+    if (!timeoutMins || timeoutMins <= 0) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void signOutAll();
+      }, timeoutMins * 60 * 1000);
+    };
+    const eventsList = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    eventsList.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+    return () => {
+      clearTimeout(timer);
+      eventsList.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [platformConfig?.system?.sessionTimeoutMinutes, signOutAll]);
 
   const handleSaveCurrentUserPassword = async (
     _userId: string,
@@ -251,60 +273,42 @@ export default function AppLayout() {
 
   const userInitials = getUserInitials(accountName);
   
+  const isModuleEnabledForHref = (href: string): boolean => {
+    const mods = platformConfig?.modules;
+    if (!mods) return true;
+    if (href === '/team/launchpad' || href === '/student/launchpad') return mods.launchpad !== false;
+    if (href === '/team/mentor-chat' || href === '/student/mentor-chat') return mods.mentorChat !== false;
+    if (href === '/team/universities' || href === '/student/universities') return mods.universities !== false;
+    if (href === '/student/essays') return mods.essayTool !== false;
+    if (href === '/student/competency-radar') return mods.competencyRadar !== false;
+    if (href === '/team/batches') return mods.batches !== false;
+    if (href === '/team/capacity-scheduler') return mods.capacityScheduler !== false;
+    return true;
+  };
+
+  const applyCustomTabLabel = (item: SidebarItem): SidebarItem => {
+    const customLabels = platformConfig?.terminology?.tabLabels || {};
+    const key = item.tabKey || item.studentTabKey;
+    if (key && customLabels[key]) {
+      return { ...item, name: customLabels[key] };
+    }
+    return item;
+  };
+
   const isAdmin = isUserAdmin(currentUser);
   const teamLaunchpadPerms = getStaffLaunchpadPermissions(currentUser, launchpadPermissions, permissionsMatrix);
-
   let navigation = isTeam ? teamNavigation : studentNavigation;
-  
-  if (!isTeam) {
-    const studentRolePerms = permissionsMatrix ? (permissionsMatrix['STUDENT'] || permissionsMatrix['student']) : undefined;
-    const tabVisCat = studentRolePerms?.find(c => c.id === 'tab_visibility');
-    navigation = studentNavigation.filter(item => {
-      if (item.studentTabKey && tabVisCat) {
-        const tItem = tabVisCat.items.find(i => i.id === item.studentTabKey);
-        if (tItem && !tItem.enabled) return false;
-      }
-      return true;
-    });
-  }
 
   if (isTeam && currentUser) {
-    const roleUpper = (currentUser.role || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
-    const rolePerms = permissionsMatrix ? (permissionsMatrix[currentUser.role] || permissionsMatrix[roleUpper]) : undefined;
-    const tabVisCategory = rolePerms?.find(c => c.id === 'tab_visibility');
-    navigation = teamNavigation.filter(item => {
-      // Admin Settings is strictly restricted to System Admins only
-      if (item.adminOnly && !isAdmin) {
-        return false;
-      }
-      // 1-to-1 Sidebar Tab Visibility toggle takes direct precedence when configured
-      if (tabVisCategory && item.tabKey) {
-        const tabVisItem = tabVisCategory.items.find(i => i.id === item.tabKey);
-        if (tabVisItem !== undefined) {
-          return Boolean(tabVisItem.enabled);
-        }
-      }
-      // Launchpad tab: visible if user has either student tab access or curriculum edit access
-      if (item.href === '/team/launchpad') {
-        return teamLaunchpadPerms.studentTabAccess !== 'none' || teamLaunchpadPerms.editCurriculumAccess !== 'none';
-      }
-      // Reports tab: strictly restricted (Research Mentors and SAT Educators have no access by default)
-      if (item.href === '/team/reports') {
-        if (!canStaffAccessReports(currentUser, permissionsMatrix)) {
-          return false;
-        }
-      }
-      if (!item.permissionKey || !item.categoryKey) return true; // Keep items without specific permission mapping (e.g., Dashboard)
-      if (rolePerms) {
-        const category = rolePerms.find(c => c.id === item.categoryKey);
-        if (category) {
-          const perm = category.items.find(i => i.id === item.permissionKey);
-          return Boolean(perm && perm.enabled);
-        }
-        return false;
-      }
-      return true;
-    });
+    navigation = teamNavigation
+      .filter((item) => isModuleEnabledForHref(item.href))
+      .filter((item) => canAccessTeamNavItem(item, currentUser, permissionsMatrix, launchpadPermissions))
+      .map(applyCustomTabLabel);
+  } else if (!isTeam) {
+    navigation = studentNavigation
+      .filter((item) => isModuleEnabledForHref(item.href))
+      .filter((item) => canAccessStudentNavItem(item, permissionsMatrix, studentTabVisibility, currentUser))
+      .map(applyCustomTabLabel);
   }
 
   // Cmd+K / Ctrl+K shortcut to open Supersearch

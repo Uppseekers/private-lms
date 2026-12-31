@@ -115,22 +115,15 @@ const permissionCategoriesTemplate: PermissionCategory[] = [
     items: [
       { id: 'tab_dashboard', name: 'Dashboard Tab', enabled: true, scope: null },
       { id: 'tab_launchpad', name: 'Launchpad Tab', enabled: true, scope: null },
-      { id: 'tab_student_mentor_chat', name: 'Student Mentor Chat Tab', enabled: true, scope: null },
-      { id: 'tab_profile', name: 'Student Profile Tab', enabled: true, scope: null },
-      { id: 'tab_competency_radar', name: 'Competency Radar Tab', enabled: true, scope: null },
-      { id: 'tab_universities', name: 'Universities / Shortlist Tab', enabled: true, scope: null },
-      { id: 'tab_schedules', name: 'Schedules Tab', enabled: true, scope: null },
-      { id: 'tab_vault', name: 'Document Vault Tab', enabled: true, scope: null },
-      { id: 'tab_essays', name: 'Essay Tool Tab', enabled: true, scope: null },
-      { id: 'tab_tasks', name: 'Task Manager Tab', enabled: true, scope: null },
-      { id: 'tab_activity_log', name: 'Activity Log Tab', enabled: true, scope: null },
       { id: 'tab_batches', name: 'Batches & Cohorts Tab', enabled: true, scope: null },
       { id: 'tab_scheduler', name: 'Class Scheduler Tab', enabled: true, scope: null },
       { id: 'tab_capacity_scheduler', name: 'Capacity Scheduler Tab', enabled: true, scope: null },
+      { id: 'tab_vault', name: 'Document Center Tab', enabled: true, scope: null },
       { id: 'tab_evaluator', name: 'Assignment Evaluator Tab', enabled: true, scope: null },
       { id: 'tab_users', name: 'Student Database Tab', enabled: true, scope: null },
       { id: 'tab_reports', name: 'Reports Tab', enabled: true, scope: null },
       { id: 'tab_analytics', name: 'Analytics Only', enabled: true, scope: null },
+      { id: 'tab_universities', name: 'Universities Tab', enabled: true, scope: null },
       { id: 'tab_settings', name: 'Admin Settings Tab', enabled: false, scope: null },
     ],
   },
@@ -271,7 +264,7 @@ const roles = [
   'OPERATIONS_LEAD',
   'DEVELOPER',
   'CATEGORY_MANAGER',
-  'STUDENT',
+  'STUDENT_ACCESS',
 ];
 
 const defaultPermissionsMatrix: Record<string, PermissionCategory[]> = roles.reduce((acc, role) => {
@@ -377,6 +370,29 @@ const defaultPermissionsMatrix: Record<string, PermissionCategory[]> = roles.red
         });
       }
     });
+  } else if (role === 'STUDENT_ACCESS') {
+    return {
+      ...acc,
+      [role]: [
+        {
+          id: 'tab_visibility',
+          title: '0. STUDENT PORTAL TAB VISIBILITY CONTROLS',
+          items: [
+            { id: 'tab_student_dashboard', name: 'Dashboard Tab', enabled: true, scope: null },
+            { id: 'tab_student_launchpad', name: 'Launchpad Tab', enabled: true, scope: null },
+            { id: 'tab_student_mentor_chat', name: 'Mentor Chat Tab', enabled: true, scope: null },
+            { id: 'tab_student_profile', name: 'Profile Tab', enabled: true, scope: null },
+            { id: 'tab_student_competency_radar', name: 'Competency Radar Tab', enabled: true, scope: null },
+            { id: 'tab_student_universities', name: 'Universities Tab', enabled: true, scope: null },
+            { id: 'tab_student_schedules', name: 'Schedules Tab', enabled: true, scope: null },
+            { id: 'tab_student_vault', name: 'Document Vault Tab', enabled: true, scope: null },
+            { id: 'tab_student_essays', name: 'Essay Tool Tab', enabled: true, scope: null },
+            { id: 'tab_student_tasks', name: 'Task Manager Tab', enabled: true, scope: null },
+            { id: 'tab_student_activity_log', name: 'Activity Log Tab', enabled: true, scope: null },
+          ],
+        },
+      ],
+    };
   } else {
     clonedTemplate.forEach((cat) => {
       if (cat.id === 'admin') {
@@ -480,6 +496,228 @@ export interface RestoreLegacySqlResult {
   error?: string;
 }
 
+export type StudentTabVisibilityMode = 'general' | 'specific' | 'none';
+
+export interface StudentTabVisibilityRule {
+  mode: StudentTabVisibilityMode;
+  studentIds: string[];
+}
+
+export type StudentTabVisibilityConfig = Record<string, StudentTabVisibilityRule>;
+
+export const STUDENT_PORTAL_TABS: Array<{ id: string; name: string; description: string }> = [
+  { id: 'tab_student_dashboard', name: 'Dashboard', description: 'Main student overview, deadlines, and progress summary' },
+  { id: 'tab_student_launchpad', name: 'Launchpad', description: 'Foundation modules, weekly exercises, and certification' },
+  { id: 'tab_student_mentor_chat', name: 'Mentor Chat', description: 'Direct mentor chat requests and live messaging' },
+  { id: 'tab_student_profile', name: 'Profile', description: 'Student personal, academic, and extracurricular profile' },
+  { id: 'tab_student_competency_radar', name: 'Competency Radar', description: 'Holistic readiness radar and competency breakdown' },
+  { id: 'tab_student_universities', name: 'Universities', description: 'University explorer and personalized shortlist' },
+  { id: 'tab_student_schedules', name: 'Schedules', description: 'Upcoming counseling sessions and class calendar' },
+  { id: 'tab_student_vault', name: 'Document Vault', description: 'Transcripts, test scores, and uploaded documents' },
+  { id: 'tab_student_essays', name: 'Essay Tool', description: 'Essay drafts, narrative angles, and counselor feedback' },
+  { id: 'tab_student_tasks', name: 'Task Manager', description: 'Assigned action items and submission tracker' },
+  { id: 'tab_student_activity_log', name: 'Activity Log', description: 'Chronological counseling and milestone activity log' },
+];
+
+export const DEFAULT_STUDENT_TAB_VISIBILITY: StudentTabVisibilityConfig = STUDENT_PORTAL_TABS.reduce(
+  (acc, tab) => {
+    acc[tab.id] = { mode: 'general', studentIds: [] };
+    return acc;
+  },
+  {} as StudentTabVisibilityConfig
+);
+
+function normalizeStudentTabVisibility(raw: any): StudentTabVisibilityConfig {
+  const next: StudentTabVisibilityConfig = JSON.parse(JSON.stringify(DEFAULT_STUDENT_TAB_VISIBILITY));
+  if (!raw || typeof raw !== 'object') return next;
+  for (const tab of STUDENT_PORTAL_TABS) {
+    const entry = raw[tab.id];
+    if (entry && typeof entry === 'object') {
+      const mode: StudentTabVisibilityMode =
+        entry.mode === 'specific' || entry.mode === 'none' ? entry.mode : 'general';
+      const studentIds = Array.isArray(entry.studentIds)
+        ? Array.from(new Set<string>(entry.studentIds.filter((id: any): id is string => typeof id === 'string' && id.trim().length > 0)))
+        : [];
+      next[tab.id] = { mode, studentIds };
+    }
+  }
+  return next;
+}
+
+export interface HolidayRange {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface ServicePackageTier {
+  id: string;
+  name: string;
+  counselingSessions: string;
+  essayReviews: string;
+  status: 'Active' | 'Paused';
+}
+
+export interface SecurityAuditLog {
+  id: string;
+  date: string;
+  user: string;
+  role: string;
+  action: string;
+}
+
+export interface PlatformConfig {
+  organization: {
+    primaryTimezone: string;
+    activeIntake: string;
+    availableIntakes: string[];
+    blockedHolidays: HolidayRange[];
+  };
+  system: {
+    maintenanceMode: boolean;
+    maintenanceMessage: string;
+    environmentMode: 'Production (Live)' | 'Staging (Testing)';
+    maxUploadMb: number;
+    sessionTimeoutMinutes: number;
+    aiFeaturesEnabled: boolean;
+  };
+  taxonomies: {
+    documentCategories: string[];
+    taskCategories: string[];
+    applicationRounds: string[];
+  };
+  notifications: {
+    draftSubmissionAlert: boolean;
+    scheduleReminders: boolean;
+    taskOverdueWarning: boolean;
+    parentSummaryEmails: boolean;
+  };
+  packages: ServicePackageTier[];
+  terminology: {
+    learnerSingular: string;
+    learnerPlural: string;
+    mentorSingular: string;
+    mentorPlural: string;
+    tabLabels: Record<string, string>;
+  };
+  modules: {
+    launchpad: boolean;
+    mentorChat: boolean;
+    universities: boolean;
+    essayTool: boolean;
+    competencyRadar: boolean;
+    batches: boolean;
+    capacityScheduler: boolean;
+  };
+}
+
+export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  organization: {
+    primaryTimezone: 'Asia/Kolkata (IST)',
+    activeIntake: 'Fall 2026',
+    availableIntakes: ['Fall 2026', 'Spring 2027', 'Fall 2027', 'Fall 2028'],
+    blockedHolidays: [
+      { id: 'hol-1', name: 'Diwali Break', startDate: '2026-11-10', endDate: '2026-11-14' },
+      { id: 'hol-2', name: 'Winter Break', startDate: '2026-12-24', endDate: '2027-01-02' },
+    ],
+  },
+  system: {
+    maintenanceMode: false,
+    maintenanceMessage: 'The Student Portal is currently undergoing scheduled maintenance. Please check back shortly.',
+    environmentMode: 'Production (Live)',
+    maxUploadMb: 25,
+    sessionTimeoutMinutes: 60,
+    aiFeaturesEnabled: true,
+  },
+  taxonomies: {
+    documentCategories: ['Academic Transcript', 'Standardized Test Score', 'Recommendation Letter', 'Passport / ID', 'Financial Aid', 'Certificate'],
+    taskCategories: ['Internships', 'Research', 'MOOCs', 'Impact Projects', 'Competitions', 'Leadership'],
+    applicationRounds: ['Early Decision (ED)', 'Early Action (EA)', 'Restrictive EA (REA)', 'Regular Decision (RD)', 'Rolling'],
+  },
+  notifications: {
+    draftSubmissionAlert: true,
+    scheduleReminders: true,
+    taskOverdueWarning: true,
+    parentSummaryEmails: false,
+  },
+  packages: [
+    { id: 'pkg-1', name: 'SAT Prep Only', counselingSessions: '0', essayReviews: '0', status: 'Active' },
+    { id: 'pkg-2', name: 'Comprehensive UG Admissions', counselingSessions: '12 Sessions', essayReviews: 'Unlimited', status: 'Active' },
+    { id: 'pkg-3', name: 'Ivy League Mentorship', counselingSessions: 'Unlimited', essayReviews: 'Unlimited', status: 'Active' },
+  ],
+  terminology: {
+    learnerSingular: 'Student',
+    learnerPlural: 'Students',
+    mentorSingular: 'Counselor',
+    mentorPlural: 'Counselors',
+    tabLabels: {},
+  },
+  modules: {
+    launchpad: true,
+    mentorChat: true,
+    universities: true,
+    essayTool: true,
+    competencyRadar: true,
+    batches: true,
+    capacityScheduler: true,
+  },
+};
+
+function normalizePlatformConfig(raw: any): PlatformConfig {
+  const base: PlatformConfig = JSON.parse(JSON.stringify(DEFAULT_PLATFORM_CONFIG));
+  if (!raw || typeof raw !== 'object') return base;
+  if (raw.organization && typeof raw.organization === 'object') {
+    if (typeof raw.organization.primaryTimezone === 'string') base.organization.primaryTimezone = raw.organization.primaryTimezone;
+    if (typeof raw.organization.activeIntake === 'string') base.organization.activeIntake = raw.organization.activeIntake;
+    if (Array.isArray(raw.organization.availableIntakes)) base.organization.availableIntakes = raw.organization.availableIntakes.filter((x: any) => typeof x === 'string' && x.trim());
+    if (Array.isArray(raw.organization.blockedHolidays)) base.organization.blockedHolidays = raw.organization.blockedHolidays;
+  }
+  if (raw.system && typeof raw.system === 'object') {
+    base.system.maintenanceMode = Boolean(raw.system.maintenanceMode);
+    if (typeof raw.system.maintenanceMessage === 'string' && raw.system.maintenanceMessage.trim()) base.system.maintenanceMessage = raw.system.maintenanceMessage;
+    if (raw.system.environmentMode === 'Staging (Testing)' || raw.system.environmentMode === 'Production (Live)') base.system.environmentMode = raw.system.environmentMode;
+    if (typeof raw.system.maxUploadMb === 'number' && raw.system.maxUploadMb > 0) base.system.maxUploadMb = raw.system.maxUploadMb;
+    if (typeof raw.system.sessionTimeoutMinutes === 'number' && raw.system.sessionTimeoutMinutes >= 0) base.system.sessionTimeoutMinutes = raw.system.sessionTimeoutMinutes;
+    if (typeof raw.system.aiFeaturesEnabled === 'boolean') base.system.aiFeaturesEnabled = raw.system.aiFeaturesEnabled;
+  }
+  if (raw.taxonomies && typeof raw.taxonomies === 'object') {
+    if (Array.isArray(raw.taxonomies.documentCategories)) base.taxonomies.documentCategories = raw.taxonomies.documentCategories.filter((x: any) => typeof x === 'string' && x.trim());
+    if (Array.isArray(raw.taxonomies.taskCategories)) base.taxonomies.taskCategories = raw.taxonomies.taskCategories.filter((x: any) => typeof x === 'string' && x.trim());
+    if (Array.isArray(raw.taxonomies.applicationRounds)) base.taxonomies.applicationRounds = raw.taxonomies.applicationRounds.filter((x: any) => typeof x === 'string' && x.trim());
+  }
+  if (raw.notifications && typeof raw.notifications === 'object') {
+    base.notifications.draftSubmissionAlert = Boolean(raw.notifications.draftSubmissionAlert);
+    base.notifications.scheduleReminders = Boolean(raw.notifications.scheduleReminders);
+    base.notifications.taskOverdueWarning = Boolean(raw.notifications.taskOverdueWarning);
+    base.notifications.parentSummaryEmails = Boolean(raw.notifications.parentSummaryEmails);
+  }
+  if (Array.isArray(raw.packages)) {
+    base.packages = raw.packages;
+  }
+  if (raw.terminology && typeof raw.terminology === 'object') {
+    if (typeof raw.terminology.learnerSingular === 'string' && raw.terminology.learnerSingular.trim()) base.terminology.learnerSingular = raw.terminology.learnerSingular.trim();
+    if (typeof raw.terminology.learnerPlural === 'string' && raw.terminology.learnerPlural.trim()) base.terminology.learnerPlural = raw.terminology.learnerPlural.trim();
+    if (typeof raw.terminology.mentorSingular === 'string' && raw.terminology.mentorSingular.trim()) base.terminology.mentorSingular = raw.terminology.mentorSingular.trim();
+    if (typeof raw.terminology.mentorPlural === 'string' && raw.terminology.mentorPlural.trim()) base.terminology.mentorPlural = raw.terminology.mentorPlural.trim();
+    if (raw.terminology.tabLabels && typeof raw.terminology.tabLabels === 'object') {
+      const cleanLabels: Record<string, string> = {};
+      for (const [k, v] of Object.entries(raw.terminology.tabLabels)) {
+        if (typeof v === 'string' && v.trim()) cleanLabels[k] = v.trim();
+      }
+      base.terminology.tabLabels = cleanLabels;
+    }
+  }
+  if (raw.modules && typeof raw.modules === 'object') {
+    for (const key of Object.keys(base.modules) as Array<keyof PlatformConfig['modules']>) {
+      if (typeof raw.modules[key] === 'boolean') {
+        base.modules[key] = raw.modules[key];
+      }
+    }
+  }
+  return base;
+}
+
 interface DatabaseContextType {
   students: Student[];
   setStudents: (students: Student[]) => void;
@@ -496,6 +734,12 @@ interface DatabaseContextType {
   clearAuthError: () => void;
   permissionsMatrix: Record<string, PermissionCategory[]>;
   setPermissionsMatrix: (matrix: Record<string, PermissionCategory[]>) => void;
+  studentTabVisibility: StudentTabVisibilityConfig;
+  setStudentTabVisibility: (config: StudentTabVisibilityConfig) => Promise<void>;
+  platformConfig: PlatformConfig;
+  savePlatformConfig: (config: PlatformConfig) => Promise<void>;
+  auditLogs: SecurityAuditLog[];
+  appendAuditLog: (action: string) => Promise<void>;
   portalBranding: PortalBrandingSettings;
   savePortalBranding: (branding: Partial<PortalBrandingSettings>) => Promise<void>;
   resetPortalBranding: () => Promise<void>;
@@ -521,6 +765,9 @@ interface DatabaseContextType {
     fromDateIso?: string;
   }) => Promise<{ createdCount: number; replacedCount: number }>;
   roles: string[];
+  createCustomRole: (roleName: string, cloneFromRole?: string, defaultScope?: 'Global Scope' | 'Assigned Scope') => string;
+  renameCustomRole: (oldRole: string, newRoleName: string) => string | null;
+  deleteCustomRole: (roleName: string) => boolean;
   batches: Batch[];
   events: EventItem[];
   setEvents: (events: EventItem[]) => Promise<void>;
@@ -693,6 +940,13 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
 
   const [permissionsMatrixState, setPermissionsMatrixState] =
     useState<Record<string, PermissionCategory[]>>(defaultPermissionsMatrix);
+  const [studentTabVisibilityState, setStudentTabVisibilityState] = useState<StudentTabVisibilityConfig>(
+    () => JSON.parse(JSON.stringify(DEFAULT_STUDENT_TAB_VISIBILITY))
+  );
+  const [platformConfigState, setPlatformConfigState] = useState<PlatformConfig>(
+    () => JSON.parse(JSON.stringify(DEFAULT_PLATFORM_CONFIG))
+  );
+  const [auditLogsState, setAuditLogsState] = useState<SecurityAuditLog[]>([]);
   const [portalBranding, setPortalBrandingState] = useState<PortalBrandingSettings>(() => {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem('uppseekers_portal_branding_cache') : null;
@@ -811,10 +1065,12 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
   const mergePermissionsWithDefaults = (parsed: any): Record<string, PermissionCategory[]> => {
     const merged: Record<string, PermissionCategory[]> = JSON.parse(JSON.stringify(defaultPermissionsMatrix));
     if (parsed && typeof parsed === 'object') {
-      for (const role of Object.keys(merged)) {
+      const allRoleKeys = Array.from(new Set([...Object.keys(merged), ...Object.keys(parsed)]));
+      for (const role of allRoleKeys) {
         const parsedCategories = parsed[role];
+        const baseTemplate = defaultPermissionsMatrix[role] || permissionCategoriesTemplate;
         if (Array.isArray(parsedCategories)) {
-          const templateCats = JSON.parse(JSON.stringify(defaultPermissionsMatrix[role])) as PermissionCategory[];
+          const templateCats = JSON.parse(JSON.stringify(baseTemplate)) as PermissionCategory[];
           const updatedCats = templateCats.map((tCat) => {
             const foundCat = parsedCategories.find((c: any) => c.id === tCat.id);
             if (!foundCat) {
@@ -1786,6 +2042,21 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
 
       unsubs.push(
         onSnapshot(
+          doc(db, 'portal_settings', 'audit_logs'),
+          (docSnap) => {
+            if (docSnap.exists()) {
+              const data = docSnap.data() as any;
+              if (Array.isArray(data?.matrix?.logs)) {
+                setAuditLogsState(data.matrix.logs);
+              }
+            }
+          },
+          handleSnapErr('portal_settings/audit_logs', true)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
           doc(db, 'scheduler_settings', 'counselling_rules'),
           (docSnap) => {
             if (docSnap.exists()) {
@@ -2132,6 +2403,38 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
           }
         },
         handleSnapErr('portal_branding/default', true)
+      )
+    );
+
+    // Live Student Tab Visibility listener for all authenticated portal users
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'portal_settings', 'student_tab_visibility'),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data() as any;
+            setStudentTabVisibilityState(normalizeStudentTabVisibility(d?.matrix));
+          } else {
+            setStudentTabVisibilityState(JSON.parse(JSON.stringify(DEFAULT_STUDENT_TAB_VISIBILITY)));
+          }
+        },
+        handleSnapErr('portal_settings/student_tab_visibility', true)
+      )
+    );
+
+    // Live Platform Config listener for all authenticated portal users
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'portal_settings', 'platform_config'),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data() as any;
+            setPlatformConfigState(normalizePlatformConfig(d?.matrix));
+          } else {
+            setPlatformConfigState(JSON.parse(JSON.stringify(DEFAULT_PLATFORM_CONFIG)));
+          }
+        },
+        handleSnapErr('portal_settings/platform_config', true)
       )
     );
 
@@ -3498,6 +3801,134 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
     }).catch((err) =>
       console.error('Permissions matrix write error:', buildFirestoreErrorInfo(err, OperationType.WRITE, 'portal_settings/permissions_matrix'))
     );
+  };
+
+  const createCustomRole = (
+    roleName: string,
+    cloneFromRole?: string,
+    defaultScope: 'Global Scope' | 'Assigned Scope' = 'Assigned Scope'
+  ): string => {
+    const normalizedId = roleName
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!normalizedId || permissionsMatrixState[normalizedId]) {
+      return normalizedId;
+    }
+    const sourceCats =
+      (cloneFromRole && permissionsMatrixState[cloneFromRole]) || permissionCategoriesTemplate;
+    const cloned = JSON.parse(JSON.stringify(sourceCats)) as PermissionCategory[];
+    cloned.forEach((cat) => {
+      if (cat.id === 'admin') {
+        cat.items.forEach((i) => {
+          i.enabled = false;
+          if (i.scope) i.scope = null;
+        });
+      } else {
+        cat.items.forEach((i) => {
+          if (i.id === 'tab_settings') i.enabled = false;
+          if (!cloneFromRole && i.scope && i.scope !== 'Enabled') {
+            i.scope = defaultScope;
+          }
+        });
+      }
+    });
+    const nextMatrix = { ...permissionsMatrixState, [normalizedId]: cloned };
+    setPermissionsMatrix(nextMatrix);
+    void appendAuditLog(`Created custom role: ${normalizedId} (${defaultScope})`);
+    return normalizedId;
+  };
+
+  const renameCustomRole = (oldRole: string, newRoleName: string): string | null => {
+    if (oldRole === 'SYSTEM_ADMIN' || oldRole === 'STUDENT_ACCESS') return null;
+    const normalizedNew = newRoleName
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!normalizedNew || normalizedNew === oldRole || permissionsMatrixState[normalizedNew]) {
+      return null;
+    }
+    const nextMatrix: Record<string, PermissionCategory[]> = {};
+    for (const [k, v] of Object.entries(permissionsMatrixState)) {
+      if (k === oldRole) {
+        nextMatrix[normalizedNew] = v;
+      } else {
+        nextMatrix[k] = v;
+      }
+    }
+    setPermissionsMatrix(nextMatrix);
+    const updatedStaff = staff.map((s) => (s.role === oldRole ? { ...s, role: normalizedNew } : s));
+    if (updatedStaff.some((s, idx) => s !== staff[idx])) {
+      setStaff(updatedStaff);
+    }
+    void appendAuditLog(`Renamed role ${oldRole} -> ${normalizedNew}`);
+    return normalizedNew;
+  };
+
+  const deleteCustomRole = (roleName: string): boolean => {
+    if (roleName === 'SYSTEM_ADMIN' || roleName === 'STUDENT_ACCESS') return false;
+    if (!permissionsMatrixState[roleName]) return false;
+    const nextMatrix = { ...permissionsMatrixState };
+    delete nextMatrix[roleName];
+    setPermissionsMatrix(nextMatrix);
+    void appendAuditLog(`Deleted role: ${roleName}`);
+    return true;
+  };
+
+  const setStudentTabVisibility = async (config: StudentTabVisibilityConfig): Promise<void> => {
+    const normalized = normalizeStudentTabVisibility(config);
+    setStudentTabVisibilityState(normalized);
+    if (!isUserAdmin(currentUser)) return;
+    const now = new Date().toISOString();
+    await setDoc(doc(db, 'portal_settings', 'student_tab_visibility'), {
+      id: 'student_tab_visibility',
+      matrix: stripUndefinedAndNulls(normalized),
+      updatedBy: normalizeEmail(currentUser?.email) || BOOTSTRAP_ADMIN_EMAIL,
+      updatedAt: now,
+    }).catch((err) => {
+      console.error('Student tab visibility write error:', buildFirestoreErrorInfo(err, OperationType.WRITE, 'portal_settings/student_tab_visibility'));
+      throw err;
+    });
+  };
+
+  const savePlatformConfig = async (config: PlatformConfig): Promise<void> => {
+    const normalized = normalizePlatformConfig(config);
+    setPlatformConfigState(normalized);
+    if (!isUserAdmin(currentUser)) return;
+    const now = new Date().toISOString();
+    await setDoc(doc(db, 'portal_settings', 'platform_config'), {
+      id: 'platform_config',
+      matrix: stripUndefinedAndNulls(normalized),
+      updatedBy: normalizeEmail(currentUser?.email) || BOOTSTRAP_ADMIN_EMAIL,
+      updatedAt: now,
+    }).catch((err) => {
+      console.error('Platform config write error:', buildFirestoreErrorInfo(err, OperationType.WRITE, 'portal_settings/platform_config'));
+      throw err;
+    });
+  };
+
+  const appendAuditLog = async (action: string): Promise<void> => {
+    if (!isUserAdmin(currentUser)) return;
+    const entry: SecurityAuditLog = {
+      id: `AUD-${Date.now()}`,
+      date: new Date().toLocaleString(),
+      user: currentUser?.name || currentUser?.email || 'Admin',
+      role: currentUser?.role || 'SYSTEM_ADMIN',
+      action,
+    };
+    const nextLogs = [entry, ...auditLogsState].slice(0, 200);
+    setAuditLogsState(nextLogs);
+    const now = new Date().toISOString();
+    await setDoc(doc(db, 'portal_settings', 'audit_logs'), {
+      id: 'audit_logs',
+      matrix: { logs: stripUndefinedAndNulls(nextLogs) },
+      updatedBy: normalizeEmail(currentUser?.email) || BOOTSTRAP_ADMIN_EMAIL,
+      updatedAt: now,
+    }).catch((err) => {
+      console.error('Audit log write error:', buildFirestoreErrorInfo(err, OperationType.WRITE, 'portal_settings/audit_logs'));
+    });
   };
 
   const saveSchedulerSettings = async (nextSettings: CounsellingSchedulerSettings): Promise<void> => {
@@ -4982,6 +5413,12 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
         clearAuthError,
         permissionsMatrix: permissionsMatrixState,
         setPermissionsMatrix,
+        studentTabVisibility: studentTabVisibilityState,
+        setStudentTabVisibility,
+        platformConfig: platformConfigState,
+        savePlatformConfig,
+        auditLogs: auditLogsState,
+        appendAuditLog,
         portalBranding,
         savePortalBranding,
         resetPortalBranding,
@@ -4994,7 +5431,10 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
         saveStaffPrimaryAvailability,
         saveStudentAvailability,
         commitGeneratedCounsellorSchedule,
-        roles,
+        roles: Object.keys(permissionsMatrixState),
+        createCustomRole,
+        renameCustomRole,
+        deleteCustomRole,
         batches,
         events,
         setEvents,

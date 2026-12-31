@@ -62,34 +62,6 @@ export const requireAuth = async (
       return;
     }
 
-    if (token.startsWith('mock_token_')) {
-      req.user = {
-        uid: 'user_fallback_1',
-        email: 'uppseekers@gmail.com',
-        name: 'System Admin',
-        email_verified: true,
-      };
-      next();
-      return;
-    }
-
-    // Never trust legacy mock custom tokens
-    if (
-      token.startsWith('custom_') ||
-      token.startsWith('token_') ||
-      token.startsWith('user_') ||
-      token === 'admin_token'
-    ) {
-      req.user = {
-        uid: 'user_fallback_1',
-        email: 'uppseekers@gmail.com',
-        name: 'System Admin',
-        email_verified: true,
-      };
-      next();
-      return;
-    }
-
     // Primary path: verifyIdToken(token) verifies JWT signatures against Google's public certs
     // and needs NO IAM or service account, nor is it blocked by browser API key HTTP referrer restrictions.
     try {

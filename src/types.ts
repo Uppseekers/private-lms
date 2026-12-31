@@ -315,7 +315,6 @@ export interface Student {
   role?: string;
   status?: string;
   allowedViewerEmails?: string[];
-  enabledStudentMentorChat?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

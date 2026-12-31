@@ -1,34 +1,49 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { DatabaseProvider, useDatabase } from './context/DatabaseContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppLayout from './components/layout/AppLayout';
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
-import StudentDashboard from './pages/student/Dashboard';
-import TeamDashboard from './pages/team/Dashboard';
-import StudentProfile from './pages/student/Profile';
-import StudentSchedule from './pages/student/Schedule';
-import StudentVault from './pages/student/Vault';
-import StudentUniversities from './pages/student/Universities';
-import TeamScheduler from './pages/team/Scheduler';
-import TeamUsers from './pages/team/Users';
-import TeamSettings from './pages/team/Settings';
-import TeamVault from './pages/team/Vault';
-import Batches from './pages/team/Batches';
-import Evaluator from './pages/team/Evaluator';
-import TeamReports from './pages/team/Reports';
-import TeamAnalytics from './pages/team/Analytics';
-import TeamUniversities from './pages/team/Universities';
-import StudentEssays from './pages/student/Essays';
-import StudentTasks from './pages/student/Tasks';
-import CompetencyRadar from './pages/student/CompetencyRadar';
-import StudentActivityLog from './pages/student/ActivityLog';
-import StudentLaunchpad from './pages/student/Launchpad';
-import TeamLaunchpad from './pages/team/Launchpad';
-import CapacityScheduler from './pages/team/CapacityScheduler';
-import { StudentMentorChat } from './pages/student/MentorChat';
-import TeamMentorChatManager from './pages/team/MentorChatManager';
+import { canAccessTeamRoute, canAccessStudentRoute } from './lib/staffPermissions';
+
+const StudentDashboard = lazy(() => import('./pages/student/Dashboard'));
+const TeamDashboard = lazy(() => import('./pages/team/Dashboard'));
+const StudentProfile = lazy(() => import('./pages/student/Profile'));
+const StudentSchedule = lazy(() => import('./pages/student/Schedule'));
+const StudentVault = lazy(() => import('./pages/student/Vault'));
+const StudentUniversities = lazy(() => import('./pages/student/Universities'));
+const TeamScheduler = lazy(() => import('./pages/team/Scheduler'));
+const TeamUsers = lazy(() => import('./pages/team/Users'));
+const TeamSettings = lazy(() => import('./pages/team/Settings'));
+const TeamVault = lazy(() => import('./pages/team/Vault'));
+const Batches = lazy(() => import('./pages/team/Batches'));
+const Evaluator = lazy(() => import('./pages/team/Evaluator'));
+const TeamReports = lazy(() => import('./pages/team/Reports'));
+const TeamAnalytics = lazy(() => import('./pages/team/Analytics'));
+const TeamUniversities = lazy(() => import('./pages/team/Universities'));
+const StudentEssays = lazy(() => import('./pages/student/Essays'));
+const StudentTasks = lazy(() => import('./pages/student/Tasks'));
+const CompetencyRadar = lazy(() => import('./pages/student/CompetencyRadar'));
+const StudentActivityLog = lazy(() => import('./pages/student/ActivityLog'));
+const StudentLaunchpad = lazy(() => import('./pages/student/Launchpad'));
+const TeamLaunchpad = lazy(() => import('./pages/team/Launchpad'));
+const CapacityScheduler = lazy(() => import('./pages/team/CapacityScheduler'));
+const StudentMentorChat = lazy(() =>
+  import('./pages/student/MentorChat').then((m) => ({ default: m.StudentMentorChat }))
+);
+const TeamMentorChatManager = lazy(() => import('./pages/team/MentorChatManager'));
+
+const PageLoadingFallback = () => (
+  <div className="min-h-[60vh] flex items-center justify-center">
+    <div className="flex flex-col items-center gap-3">
+      <div className="w-7 h-7 border-2 border-slate-900 border-t-transparent rounded-full animate-spin" />
+      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        Loading view...
+      </p>
+    </div>
+  </div>
+);
 
 const ProtectedRoute = ({
   children,
@@ -37,7 +52,8 @@ const ProtectedRoute = ({
   children: React.ReactNode;
   allowedRoleType?: 'student' | 'team';
 }) => {
-  const { isAuthenticated, isFirebaseAuthReady, currentUser } = useDatabase();
+  const { isAuthenticated, isFirebaseAuthReady, currentUser, permissionsMatrix, studentTabVisibility, launchpadPermissions, platformConfig, signOutAll } = useDatabase();
+  const location = useLocation();
 
   if (!isFirebaseAuthReady) {
     return (
@@ -64,7 +80,52 @@ const ProtectedRoute = ({
     return <Navigate to="/team/dashboard" replace />;
   }
 
-  return <>{children}</>;
+  if (allowedRoleType === 'student' && platformConfig?.system?.maintenanceMode) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl shadow-lg p-8 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 font-bold text-2xl">
+            !
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Portal Under Maintenance</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            {platformConfig.system.maintenanceMessage || 'The Student Portal is currently undergoing scheduled maintenance. Please check back shortly.'}
+          </p>
+          <button
+            onClick={() => void signOutAll()}
+            className="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+          >
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const mods = platformConfig?.modules;
+  if (mods) {
+    const path = location.pathname;
+    const isBlockedByModule =
+      ((path.startsWith('/team/launchpad') || path.startsWith('/student/launchpad')) && mods.launchpad === false) ||
+      ((path.startsWith('/team/mentor-chat') || path.startsWith('/student/mentor-chat')) && mods.mentorChat === false) ||
+      ((path.startsWith('/team/universities') || path.startsWith('/student/universities')) && mods.universities === false) ||
+      (path.startsWith('/student/essays') && mods.essayTool === false) ||
+      (path.startsWith('/student/competency-radar') && mods.competencyRadar === false) ||
+      (path.startsWith('/team/batches') && mods.batches === false) ||
+      (path.startsWith('/team/capacity-scheduler') && mods.capacityScheduler === false);
+    if (isBlockedByModule) {
+      return <Navigate to={isStudent ? '/student/dashboard' : '/team/dashboard'} replace />;
+    }
+  }
+
+  if (allowedRoleType === 'team' && !canAccessTeamRoute(location.pathname, currentUser as any, permissionsMatrix, launchpadPermissions)) {
+    return <Navigate to="/team/dashboard" replace />;
+  }
+  if (allowedRoleType === 'student' && !canAccessStudentRoute(location.pathname, permissionsMatrix, studentTabVisibility, currentUser)) {
+    return <Navigate to="/student/dashboard" replace />;
+  }
+
+  return <Suspense fallback={<PageLoadingFallback />}>{children}</Suspense>;
 };
 
 export default function App() {

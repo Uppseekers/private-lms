@@ -37,7 +37,14 @@ import {
   BarChart3
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useDatabase, PermissionCategory } from '@/context/DatabaseContext';
+import {
+  useDatabase,
+  PermissionCategory,
+  STUDENT_PORTAL_TABS,
+  StudentTabVisibilityConfig,
+  StudentTabVisibilityMode,
+  PlatformConfig,
+} from '@/context/DatabaseContext';
 import { auth, getFirebaseIdToken } from '@/lib/firebase';
 import { StaffMember } from '@/types';
 import {
@@ -52,7 +59,7 @@ import ZohoSetupDiagnosticsPanel from '@/components/ZohoSetupDiagnosticsPanel';
 import SuggestedSchedulerRulesCard from '@/components/SuggestedSchedulerRulesCard';
 import PortalBrandingSettingsCard from '@/components/PortalBrandingSettingsCard';
 
-type TabType = 'branding' | 'staff' | 'permissions' | 'student_tab_visibility' | 'counselling_rules' | 'taxonomies' | 'communications' | 'calendar' | 'billing' | 'developer' | 'audit';
+type TabType = 'branding' | 'staff' | 'permissions' | 'student_visibility' | 'counselling_rules' | 'taxonomies' | 'modules_terms' | 'communications' | 'calendar' | 'billing' | 'developer' | 'audit';
 type Scope = 'Global Scope' | 'Assigned Scope' | 'Read-Only Scope' | 'Enabled' | 'None' | null;
 
 export default function TeamSettings() {
@@ -67,7 +74,16 @@ export default function TeamSettings() {
     batches,
     permissionsMatrix,
     setPermissionsMatrix,
+    studentTabVisibility,
+    setStudentTabVisibility,
+    platformConfig,
+    savePlatformConfig,
+    auditLogs,
+    appendAuditLog,
     roles,
+    createCustomRole,
+    renameCustomRole,
+    deleteCustomRole,
     provisionPortalUser,
     resetPortalUserPassword,
     resyncPortalAccess,
@@ -86,6 +102,116 @@ export default function TeamSettings() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [userForPasswordChange, setUserForPasswordChange] = useState<TargetUserForPassword | null>(null);
+
+  // Student Tab Visibility local draft + picker modal state
+  const [draftStudentVisibility, setDraftStudentVisibility] = useState<StudentTabVisibilityConfig>(studentTabVisibility);
+  const [studentVisPickerTabId, setStudentVisPickerTabId] = useState<string | null>(null);
+  const [studentVisSearch, setStudentVisSearch] = useState('');
+  const [studentVisSaved, setStudentVisSaved] = useState(false);
+  const [studentVisSaving, setStudentVisSaving] = useState(false);
+  const [hasUnsavedPerms, setHasUnsavedPerms] = useState(false);
+
+  // Persistent Platform Config draft + quick-add inputs
+  const [draftConfig, setDraftConfig] = useState<PlatformConfig>(platformConfig);
+  const [configSaving, setConfigSaving] = useState(false);
+  const [configSavedMsg, setConfigSavedMsg] = useState('');
+  const [newHolidayName, setNewHolidayName] = useState('');
+  const [newHolidayStart, setNewHolidayStart] = useState('');
+  const [newHolidayEnd, setNewHolidayEnd] = useState('');
+  const [newIntakeInput, setNewIntakeInput] = useState('');
+  const [newDocCatInput, setNewDocCatInput] = useState('');
+  const [newTaskCatInput, setNewTaskCatInput] = useState('');
+  const [newRoundInput, setNewRoundInput] = useState('');
+  const [newPkgName, setNewPkgName] = useState('');
+  const [newPkgSessions, setNewPkgSessions] = useState('12 Sessions');
+  const [newPkgEssays, setNewPkgEssays] = useState('Unlimited');
+
+  // Dynamic Role Manager Modal State
+  const [isNewRoleModalOpen, setIsNewRoleModalOpen] = useState(false);
+  const [newRoleNameInput, setNewRoleNameInput] = useState('');
+  const [newRoleCloneFrom, setNewRoleCloneFrom] = useState('COUNSELOR');
+  const [newRoleDefaultScope, setNewRoleDefaultScope] = useState<'Global Scope' | 'Assigned Scope'>('Assigned Scope');
+  const [isRenameRoleOpen, setIsRenameRoleOpen] = useState(false);
+  const [renameRoleInput, setRenameRoleInput] = useState('');
+  const [roleActionError, setRoleActionError] = useState('');
+
+  React.useEffect(() => {
+    setDraftStudentVisibility(studentTabVisibility);
+  }, [studentTabVisibility]);
+
+  React.useEffect(() => {
+    setDraftConfig(platformConfig);
+  }, [platformConfig]);
+
+  const persistPlatformConfig = async (next: PlatformConfig, auditAction: string) => {
+    setDraftConfig(next);
+    setConfigSaving(true);
+    try {
+      await savePlatformConfig(next);
+      await appendAuditLog(auditAction);
+      setConfigSavedMsg('Saved to Firestore');
+      setTimeout(() => setConfigSavedMsg(''), 2500);
+    } finally {
+      setConfigSaving(false);
+    }
+  };
+
+  const handleExportAuditCsv = () => {
+    const header = ['Timestamp', 'User', 'Role', 'Action'];
+    const rows = auditLogs.map((l) => [l.date, l.user, l.role, l.action]);
+    const csv = [header, ...rows]
+      .map((r) => r.map((cell) => `"${String(cell || '').replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `uppseekers-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const hasUnsavedStudentVis = JSON.stringify(draftStudentVisibility) !== JSON.stringify(studentTabVisibility);
+
+  const handleSetStudentTabMode = (tabId: string, mode: StudentTabVisibilityMode) => {
+    setDraftStudentVisibility((prev) => {
+      const existing = prev[tabId] || { mode: 'general', studentIds: [] };
+      return {
+        ...prev,
+        [tabId]: { ...existing, mode },
+      };
+    });
+    if (mode === 'specific') {
+      setStudentVisPickerTabId(tabId);
+      setStudentVisSearch('');
+    }
+  };
+
+  const handleToggleStudentForTab = (tabId: string, studentId: string) => {
+    setDraftStudentVisibility((prev) => {
+      const existing = prev[tabId] || { mode: 'specific', studentIds: [] };
+      const exists = existing.studentIds.includes(studentId);
+      const nextIds = exists
+        ? existing.studentIds.filter((id) => id !== studentId)
+        : [...existing.studentIds, studentId];
+      return {
+        ...prev,
+        [tabId]: { ...existing, mode: 'specific', studentIds: nextIds },
+      };
+    });
+  };
+
+  const handleSaveStudentVisibility = async () => {
+    setStudentVisSaving(true);
+    try {
+      await setStudentTabVisibility(draftStudentVisibility);
+      await appendAuditLog('Updated Student Portal Tab Visibility controls');
+      setStudentVisSaved(true);
+      setTimeout(() => setStudentVisSaved(false), 3000);
+    } finally {
+      setStudentVisSaving(false);
+    }
+  };
 
   const handleSaveUserPassword = async (userId: string, userType: 'student' | 'staff', newPassword: string) => {
     void userType;
@@ -126,30 +252,11 @@ export default function TeamSettings() {
   // Permissions State
   const [selectedRoleForPerms, setSelectedRoleForPerms] = useState('COUNSELOR');
 
-  // Developer State
-  const [maintenanceMode, setMaintenanceMode] = useState(false);
-  const [envMode, setEnvMode] = useState('Production (Live)');
-  const [uploadLimit, setUploadLimit] = useState('Max File Size: 25 MB');
-  const [sessionLimit, setSessionLimit] = useState('Auto-logout after 60 Mins');
-
   // Zoho Cliq Webhook URL & Region state
   const [zohoCliqWebhookUrl, setZohoCliqWebhookUrl] = useState('');
   const [zohoRegion, setZohoRegion] = useState('com');
   const [isSavingWebhook, setIsSavingWebhook] = useState(false);
   const [webhookSaveMsg, setWebhookSaveMsg] = useState('');
-
-  // Student Tab Visibility State
-  const [studentTabRules, setStudentTabRules] = useState([
-    { id: 'dashboard', name: 'Dashboard Tab', mode: 'general', studentIds: [] as string[] },
-    { id: 'mentor_chat', name: 'Mentor Chat & Token System Tab', mode: 'general', studentIds: [] as string[] },
-    { id: 'courses', name: 'Courses & Launchpad Tab', mode: 'general', studentIds: [] as string[] },
-    { id: 'universities', name: 'University Shortlist Tab', mode: 'general', studentIds: [] as string[] },
-    { id: 'vault', name: 'Document Vault Tab', mode: 'general', studentIds: [] as string[] },
-    { id: 'calendar', name: 'Class Calendar Tab', mode: 'general', studentIds: [] as string[] },
-    { id: 'billing', name: 'Packages & Billing Tab', mode: 'general', studentIds: [] as string[] },
-  ]);
-  const [showStudentTabSaveSuccess, setShowStudentTabSaveSuccess] = useState(false);
-  const [studentSearchForTab, setStudentSearchForTab] = useState('');
 
   React.useEffect(() => {
     async function loadWebhookAndRegion() {
@@ -234,20 +341,8 @@ export default function TeamSettings() {
     }
   };
 
-  // Audit Logs
-  const [auditLogs, setAuditLogs] = useState([
-    { id: '1', date: 'July 30, 2026 - 14:05', user: 'Sarah Jenkins', role: 'Counselor', action: 'Added new user Dr. Aris Thorne (Role: Research Guide)' },
-  ]);
-
   const addAuditLog = (action: string) => {
-    const newLog = {
-      id: Math.random().toString(),
-      date: new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: 'numeric', hour12: false }),
-      user: currentUser?.name || 'System Admin',
-      role: currentUser?.role || 'SYSTEM_ADMIN',
-      action
-    };
-    setAuditLogs(prev => [newLog, ...prev]);
+    void appendAuditLog(action);
   };
 
   const handleDownloadFavicon = (size: number, format: 'png' | 'svg') => {
@@ -620,6 +715,7 @@ export default function TeamSettings() {
       }
     }
     setPermissionsMatrix({ ...permissionsMatrix, [selectedRoleForPerms]: currentRolePerms });
+    setHasUnsavedPerms(true);
   };
 
   const handleChangeScope = (categoryId: string, itemId: string, newScope: Scope) => {
@@ -639,6 +735,7 @@ export default function TeamSettings() {
       }
     }
     setPermissionsMatrix({ ...permissionsMatrix, [selectedRoleForPerms]: currentRolePerms });
+    setHasUnsavedPerms(true);
   };
 
   const [showSaveSuccess, setShowSaveSuccess] = useState(false);
@@ -698,6 +795,7 @@ export default function TeamSettings() {
     }
 
     addAuditLog(`Updated & saved permissions for ${selectedRoleForPerms} role (Global Scope: ${hasGlobalScope || isManagerRole ? 'Active' : 'Custom'})`);
+    setHasUnsavedPerms(false);
     setShowSaveSuccess(true);
     setTimeout(() => {
       setShowSaveSuccess(false);
@@ -756,122 +854,94 @@ export default function TeamSettings() {
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
-        {(
-          [
-            { id: 'branding', label: 'Branding (Logo & Favicon)', icon: Palette },
-            { id: 'staff', label: 'Staff Onboarding', icon: Users },
-            { id: 'permissions', label: 'Staff Access & Permissions', icon: Shield },
-            { id: 'student_tab_visibility', label: 'Student Tab Visibility', icon: Eye },
-            { id: 'counselling_rules', label: 'Class-Wise Counselling Rules', icon: SlidersHorizontal },
-            { id: 'taxonomies', label: 'Master Taxonomies', icon: FolderTree },
-            { id: 'communications', label: 'Communication & Alerts', icon: Bell },
-            { id: 'calendar', label: 'Calendar & Links', icon: CalendarDays },
-            { id: 'billing', label: 'Billing & Packages', icon: CreditCard },
-            { id: 'developer', label: 'Developer & APIs', icon: Code },
-            { id: 'audit', label: 'Security Audit & Logs', icon: Activity },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "px-4 py-2.5 rounded-t-lg text-sm font-semibold transition-all flex items-center gap-2 -mb-2 border-b-2",
-              activeTab === tab.id
-                ? "bg-slate-50 text-indigo-700 border-indigo-600"
-                : "bg-transparent text-slate-500 border-transparent hover:text-slate-800"
-            )}
-          >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
+        <aside className="w-full lg:w-64 shrink-0 bg-white border border-slate-200 rounded-2xl p-3 space-y-4 lg:sticky lg:top-4 shadow-sm">
+          {(
+            [
+              {
+                group: 'People & Access',
+                tabs: [
+                  { id: 'staff' as const, label: 'Staff Onboarding', icon: Users },
+                  { id: 'permissions' as const, label: 'Access & Permissions', icon: Shield, dirty: hasUnsavedPerms },
+                  { id: 'student_visibility' as const, label: 'Student Tab Visibility', icon: Eye, dirty: hasUnsavedStudentVis },
+                ],
+              },
+              {
+                group: 'Organization & Calendar',
+                tabs: [
+                  { id: 'branding' as const, label: 'Branding (Logo & Favicon)', icon: Palette },
+                  { id: 'calendar' as const, label: 'Intakes & Holidays', icon: CalendarDays },
+                  { id: 'counselling_rules' as const, label: 'Counselling Rules', icon: SlidersHorizontal },
+                ],
+              },
+              {
+                group: 'LMS & Operations',
+                tabs: [
+                  { id: 'modules_terms' as const, label: 'Terminology & Modules', icon: SlidersHorizontal },
+                  { id: 'taxonomies' as const, label: 'Master Taxonomies', icon: FolderTree },
+                  { id: 'communications' as const, label: 'Communication & Alerts', icon: Bell },
+                  { id: 'billing' as const, label: 'Packages & Quotas', icon: CreditCard },
+                ],
+              },
+              {
+                group: 'System & Security',
+                tabs: [
+                  { id: 'developer' as const, label: 'System & API Controls', icon: Code },
+                  { id: 'audit' as const, label: 'Security Audit Logs', icon: Activity },
+                ],
+              },
+            ]
+          ).map((section) => (
+            <div key={section.group} className="space-y-1">
+              <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {section.group}
+              </p>
+              {section.tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "w-full px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center justify-between gap-2 text-left",
+                    activeTab === tab.id
+                      ? "bg-indigo-50 text-indigo-700 border border-indigo-200/80 shadow-xs"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent"
+                  )}
+                >
+                  <span className="flex items-center gap-2 min-w-0 truncate">
+                    <tab.icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{tab.label}</span>
+                  </span>
+                  {tab.dirty && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" title="Unsaved changes" />
+                  )}
+                </button>
+              ))}
+            </div>
+          ))}
+        </aside>
+
+        <div className="flex-1 min-w-0 w-full space-y-6">
+          {(hasUnsavedPerms || hasUnsavedStudentVis || configSavedMsg || configSaving) && (
+            <div className="px-4 py-2.5 rounded-xl border bg-white border-slate-200 flex items-center justify-between gap-3 text-xs shadow-xs">
+              <span className="font-medium text-slate-600">
+                {configSaving
+                  ? 'Saving platform configuration to Firestore...'
+                  : configSavedMsg
+                  ? 'All platform configuration changes saved to Firestore.'
+                  : hasUnsavedPerms || hasUnsavedStudentVis
+                  ? 'You have unsaved changes in Access & Permissions or Student Tab Visibility.'
+                  : ''}
+              </span>
+              {configSavedMsg && (
+                <span className="text-emerald-600 font-bold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> {configSavedMsg}
+                </span>
+              )}
+            </div>
+          )}
 
       {activeTab === 'branding' && (
         <PortalBrandingSettingsCard onSaved={(msg) => addAuditLog(msg)} />
-      )}
-
-      {activeTab === 'student_tab_visibility' && (
-        <Card className="border-slate-200 shadow-sm overflow-hidden">
-          <CardHeader className="bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                <Eye className="w-4 h-4 text-indigo-600" /> Student Portal Navigation Tab Visibility (Global & Specific)
-              </CardTitle>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Toggle visibility for every student portal tab. Changes are saved to Firestore and instantly update student sidebar navigation.
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              {showStudentTabSaveSuccess && (
-                <span className="text-xs font-bold text-emerald-600 flex items-center animate-in fade-in">
-                  <CheckCircle2 className="w-4 h-4 mr-1" /> Student Tab Visibility Saved & Applied!
-                </span>
-              )}
-              <Button
-                onClick={() => {
-                  const currentMatrix = JSON.parse(JSON.stringify(permissionsMatrix)) as Record<string, PermissionCategory[]>;
-                  setPermissionsMatrix(currentMatrix);
-                  setShowStudentTabSaveSuccess(true);
-                  addAuditLog('Saved Student Portal Tab Visibility settings');
-                  setTimeout(() => setShowStudentTabSaveSuccess(false), 3000);
-                }}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm"
-              >
-                <Save className="w-4 h-4 mr-2" /> Save & Apply to Students
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="p-6 space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {(() => {
-                const studentPerms = permissionsMatrix['STUDENT'] || permissionsMatrix['student'] || [];
-                const tabVisCat = studentPerms.find(c => c.id === 'tab_visibility');
-                const studentTabItems = tabVisCat?.items || [];
-                return studentTabItems.map((item) => (
-                  <div key={item.id} className="p-4 border border-slate-200 rounded-xl bg-white shadow-2xs flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 bg-indigo-50 border border-indigo-100 rounded-xl flex items-center justify-center text-indigo-600 font-bold shrink-0">
-                        <Compass className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-slate-900 text-sm">{item.name}</h4>
-                        <p className="text-xs text-slate-400">Tab Key: <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">{item.id}</code></p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <button
-                        onClick={() => {
-                          const currentMatrix = JSON.parse(JSON.stringify(permissionsMatrix)) as Record<string, PermissionCategory[]>;
-                          const sPerms = currentMatrix['STUDENT'] || currentMatrix['student'] || [];
-                          const tCat = sPerms.find(c => c.id === 'tab_visibility');
-                          const tItem = tCat?.items.find(i => i.id === item.id);
-                          if (tItem) {
-                            tItem.enabled = !tItem.enabled;
-                            setPermissionsMatrix(currentMatrix);
-                          }
-                        }}
-                        className={cn(
-                          "w-11 h-6 rounded-full relative transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 cursor-pointer",
-                          item.enabled ? "bg-indigo-600" : "bg-slate-300"
-                        )}
-                      >
-                        <span className={cn(
-                          "absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200 shadow-sm",
-                          item.enabled ? "translate-x-5" : ""
-                        )}></span>
-                      </button>
-                      <span className={cn("text-xs font-bold w-16 text-right", item.enabled ? "text-indigo-700" : "text-slate-400")}>
-                        {item.enabled ? 'VISIBLE' : 'HIDDEN'}
-                      </span>
-                    </div>
-                  </div>
-                ));
-              })()}
-            </div>
-          </CardContent>
-        </Card>
       )}
 
       {activeTab === 'staff' && (
@@ -891,7 +961,7 @@ export default function TeamSettings() {
                 </div>
                 <select value={roleFilter} onChange={e => setRoleFilter(e.target.value)} className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                   <option value="All">Role: All Roles</option>
-                  {roles.map(r => <option key={r} value={r}>{r}</option>)}
+                  {roles.filter(r => r !== 'STUDENT_ACCESS').map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
                 <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                   <option value="All">Status: All</option>
@@ -1068,16 +1138,70 @@ export default function TeamSettings() {
                   Access & Permissions Settings
                </h3>
              </div>
-             <div className="flex flex-col sm:flex-row items-center gap-4 w-full md:w-auto">
+             <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto flex-wrap justify-end">
                <div className="flex items-center gap-2 w-full sm:w-auto">
-                 <span className="text-sm font-semibold text-slate-600 whitespace-nowrap">Select Role to Configure:</span>
+                 <span className="text-sm font-semibold text-slate-600 whitespace-nowrap">Role:</span>
                  <select 
                    value={selectedRoleForPerms}
-                   onChange={e => setSelectedRoleForPerms(e.target.value)}
-                   className="bg-white border border-slate-300 rounded-lg px-4 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm w-full sm:w-auto text-slate-900"
+                   onChange={e => { setSelectedRoleForPerms(e.target.value); setRoleActionError(''); }}
+                   className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm w-full sm:w-auto text-slate-900"
                  >
-                   {roles.map(r => <option key={r} value={r}>Role: {r.replace(/_/g, ' ')}</option>)}
+                   {roles.map(r => <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>)}
                  </select>
+               </div>
+               <div className="flex items-center gap-2">
+                 <Button
+                   type="button"
+                   variant="outline"
+                   size="sm"
+                   onClick={() => {
+                     setNewRoleNameInput('');
+                     setNewRoleCloneFrom('COUNSELOR');
+                     setRoleActionError('');
+                     setIsNewRoleModalOpen(true);
+                   }}
+                   className="bg-white text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                 >
+                   <Plus className="w-3.5 h-3.5 mr-1" /> New Role
+                 </Button>
+                 {selectedRoleForPerms !== 'SYSTEM_ADMIN' && selectedRoleForPerms !== 'STUDENT_ACCESS' && (
+                   <>
+                     <Button
+                       type="button"
+                       variant="outline"
+                       size="sm"
+                       onClick={() => {
+                         setRenameRoleInput(selectedRoleForPerms.replace(/_/g, ' '));
+                         setRoleActionError('');
+                         setIsRenameRoleOpen(true);
+                       }}
+                       className="bg-white text-xs font-semibold"
+                       title="Rename Role"
+                     >
+                       <Edit className="w-3.5 h-3.5" />
+                     </Button>
+                     <Button
+                       type="button"
+                       variant="outline"
+                       size="sm"
+                       onClick={() => {
+                         const assignedCount = staff.filter((s) => s.role === selectedRoleForPerms).length;
+                         if (assignedCount > 0) {
+                           setRoleActionError(`Cannot delete ${selectedRoleForPerms}: ${assignedCount} staff member(s) still have this role. Reassign them first.`);
+                           return;
+                         }
+                         if (deleteCustomRole(selectedRoleForPerms)) {
+                           setSelectedRoleForPerms('COUNSELOR');
+                           setRoleActionError('');
+                         }
+                       }}
+                       className="bg-white text-xs font-semibold text-rose-600 border-rose-200 hover:bg-rose-50"
+                       title="Delete Role"
+                     >
+                       <Trash2 className="w-3.5 h-3.5" />
+                     </Button>
+                   </>
+                 )}
                </div>
                <div className="flex items-center gap-3">
                  {showSaveSuccess && (
@@ -1091,6 +1215,12 @@ export default function TeamSettings() {
                </div>
              </div>
            </div>
+           {roleActionError && (
+             <div className="mx-6 mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between">
+               <span>{roleActionError}</span>
+               <button type="button" onClick={() => setRoleActionError('')} className="underline ml-4">Dismiss</button>
+             </div>
+           )}
 
            <div className="p-0 bg-white">
              {/* One-to-One Sidebar Tab Visibility Controls */}
@@ -1389,61 +1519,534 @@ export default function TeamSettings() {
         </Card>
       )}
 
+      {activeTab === 'student_visibility' && (
+        <Card className="border-slate-200 shadow-sm overflow-hidden">
+          <CardHeader className="bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <CardTitle className="text-base font-bold text-slate-900">Student Portal Tab Visibility</CardTitle>
+              <p className="text-xs text-slate-500 mt-1">
+                Control which tabs are visible to students: <span className="font-semibold">General Visibility</span> (all students), <span className="font-semibold">Specific Visibility</span> (selected students only), or <span className="font-semibold">No Visibility</span> (hidden for all).
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {studentVisSaved && (
+                <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                  <CheckCircle2 className="w-4 h-4" /> Saved!
+                </span>
+              )}
+              <Button
+                onClick={handleSaveStudentVisibility}
+                disabled={studentVisSaving}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+              >
+                <Save className="w-4 h-4 mr-2" /> {studentVisSaving ? 'Saving...' : 'Save Student Visibility'}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0 divide-y divide-slate-200">
+            {STUDENT_PORTAL_TABS.map((tab) => {
+              const rule = draftStudentVisibility[tab.id] || { mode: 'general' as const, studentIds: [] };
+              const assignedStudents = students.filter((s) => rule.studentIds.includes(s.id));
+              return (
+                <div key={tab.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-slate-900">{tab.name}</span>
+                      <span className={cn(
+                        "text-[11px] font-semibold px-2 py-0.5 rounded-full",
+                        rule.mode === 'general' && "bg-emerald-50 text-emerald-700 border border-emerald-200",
+                        rule.mode === 'specific' && "bg-indigo-50 text-indigo-700 border border-indigo-200",
+                        rule.mode === 'none' && "bg-rose-50 text-rose-700 border border-rose-200"
+                      )}>
+                        {rule.mode === 'general' ? 'General Visibility' : rule.mode === 'specific' ? `Specific (${rule.studentIds.length} students)` : 'No Visibility'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">{tab.description}</p>
+
+                    {rule.mode === 'specific' && (
+                      <div className="pt-2 flex flex-wrap items-center gap-1.5">
+                        {assignedStudents.length === 0 ? (
+                          <span className="text-xs text-amber-600 font-medium">No students selected yet — tab will be hidden until you add students.</span>
+                        ) : (
+                          assignedStudents.map((stu) => (
+                            <span key={stu.id} className="inline-flex items-center gap-1 text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-medium">
+                              {stu.name}
+                              <button
+                                type="button"
+                                onClick={() => handleToggleStudentForTab(tab.id, stu.id)}
+                                className="text-indigo-400 hover:text-indigo-700 font-bold ml-1"
+                                title="Remove student"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setStudentVisPickerTabId(tab.id);
+                            setStudentVisSearch('');
+                          }}
+                          className="h-7 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1" /> Add / Manage Students
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(
+                      [
+                        { mode: 'general' as const, label: 'General Visibility', icon: Unlock },
+                        { mode: 'specific' as const, label: 'Specific Visibility', icon: Users },
+                        { mode: 'none' as const, label: 'No Visibility', icon: EyeOff },
+                      ]
+                    ).map((opt) => (
+                      <button
+                        key={opt.mode}
+                        type="button"
+                        onClick={() => handleSetStudentTabMode(tab.id, opt.mode)}
+                        className={cn(
+                          "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5",
+                          rule.mode === opt.mode
+                            ? opt.mode === 'general'
+                              ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                              : opt.mode === 'specific'
+                              ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                              : "bg-rose-600 text-white border-rose-600 shadow-sm"
+                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                        )}
+                      >
+                        <opt.icon className="w-3.5 h-3.5" />
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
+      {studentVisPickerTabId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[80vh]">
+            <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Select Students for {STUDENT_PORTAL_TABS.find((t) => t.id === studentVisPickerTabId)?.name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Only selected students will see this tab in their Student Portal.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setStudentVisPickerTabId(null)}>
+                Done
+              </Button>
+            </div>
+            <div className="p-4 border-b border-slate-100">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={studentVisSearch}
+                  onChange={(e) => setStudentVisSearch(e.target.value)}
+                  placeholder="Search students by name or email..."
+                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+            <div className="overflow-y-auto p-3 space-y-1.5 flex-1">
+              {students
+                .filter((s) => {
+                  const q = studentVisSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (s.name || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q);
+                })
+                .map((stu) => {
+                  const selected = (draftStudentVisibility[studentVisPickerTabId]?.studentIds || []).includes(stu.id);
+                  return (
+                    <label
+                      key={stu.id}
+                      className={cn(
+                        "flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-colors",
+                        selected ? "bg-indigo-50/70 border-indigo-200" : "bg-white border-slate-200 hover:bg-slate-50"
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 truncate">{stu.name}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{stu.email}</p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => handleToggleStudentForTab(studentVisPickerTabId, stu.id)}
+                        className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                      />
+                    </label>
+                  );
+                })}
+              {students.length === 0 && (
+                <p className="text-xs text-slate-400 text-center py-6">No students found.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'modules_terms' && (
+        <div className="space-y-6">
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="bg-slate-50 border-b border-slate-200">
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Global Module Switches</CardTitle>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Turn entire LMS modules on or off across both the Team Portal and Student Portal without any code changes.
+              </p>
+            </CardHeader>
+            <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(
+                [
+                  { key: 'launchpad' as const, label: 'Launchpad', desc: 'Foundation modules, weekly exercises, and certificates' },
+                  { key: 'mentorChat' as const, label: 'Mentor Chat', desc: 'Student mentor chat requests and Zoho Cliq dispatch' },
+                  { key: 'universities' as const, label: 'Universities & Shortlist', desc: 'University explorer and shortlist management' },
+                  { key: 'essayTool' as const, label: 'Essay Tool', desc: 'Student essay drafting, AI proofreading, and review' },
+                  { key: 'competencyRadar' as const, label: 'Competency Radar', desc: 'Student holistic readiness radar' },
+                  { key: 'batches' as const, label: 'Batches & Cohorts', desc: 'Team batch/cohort management' },
+                  { key: 'capacityScheduler' as const, label: 'Capacity Scheduler', desc: 'Automated counsellor capacity scheduling' },
+                ]
+              ).map((mod) => {
+                const enabled = draftConfig.modules[mod.key] !== false;
+                return (
+                  <div key={mod.key} className="flex items-center justify-between p-4 rounded-xl border border-slate-200 bg-slate-50/50">
+                    <div className="pr-3">
+                      <div className="font-semibold text-sm text-slate-900">{mod.label}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">{mod.desc}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: PlatformConfig = {
+                          ...draftConfig,
+                          modules: { ...draftConfig.modules, [mod.key]: !enabled },
+                        };
+                        void persistPlatformConfig(next, `${!enabled ? 'Enabled' : 'Disabled'} module: ${mod.label}`);
+                      }}
+                      className={cn(
+                        "w-11 h-6 rounded-full relative transition-colors duration-200 shrink-0",
+                        enabled ? "bg-indigo-600" : "bg-slate-200"
+                      )}
+                    >
+                      <span className={cn("absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200 shadow-sm", enabled ? "translate-x-5" : "")} />
+                    </button>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Editable Sidebar Labels & Terminology</CardTitle>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Rename any sidebar tab or core term directly from here. Changes apply immediately to navigation.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => void persistPlatformConfig(draftConfig, 'Updated portal terminology & tab labels')}
+              >
+                <Save className="w-3.5 h-3.5 mr-1.5" /> Save Labels
+              </Button>
+            </CardHeader>
+            <CardContent className="p-6 space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Learner Term (Singular)</label>
+                  <input
+                    type="text"
+                    value={draftConfig.terminology.learnerSingular}
+                    onChange={(e) => setDraftConfig((prev) => ({ ...prev, terminology: { ...prev.terminology, learnerSingular: e.target.value } }))}
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Learner Term (Plural)</label>
+                  <input
+                    type="text"
+                    value={draftConfig.terminology.learnerPlural}
+                    onChange={(e) => setDraftConfig((prev) => ({ ...prev, terminology: { ...prev.terminology, learnerPlural: e.target.value } }))}
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Mentor Term (Singular)</label>
+                  <input
+                    type="text"
+                    value={draftConfig.terminology.mentorSingular}
+                    onChange={(e) => setDraftConfig((prev) => ({ ...prev, terminology: { ...prev.terminology, mentorSingular: e.target.value } }))}
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Mentor Term (Plural)</label>
+                  <input
+                    type="text"
+                    value={draftConfig.terminology.mentorPlural}
+                    onChange={(e) => setDraftConfig((prev) => ({ ...prev, terminology: { ...prev.terminology, mentorPlural: e.target.value } }))}
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Custom Sidebar Tab Names</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {[
+                    { key: 'tab_launchpad', defaultName: 'Team: Launchpad' },
+                    { key: 'tab_mentor_chat', defaultName: 'Team: Mentor Chat Manager' },
+                    { key: 'tab_batches', defaultName: 'Team: Batches & Cohorts' },
+                    { key: 'tab_scheduler', defaultName: 'Team: Class Scheduler' },
+                    { key: 'tab_vault', defaultName: 'Team: Document Center' },
+                    { key: 'tab_users', defaultName: 'Team: Student Database' },
+                    { key: 'tab_student_launchpad', defaultName: 'Student: Launchpad' },
+                    { key: 'tab_student_mentor_chat', defaultName: 'Student: Mentor Chat' },
+                    { key: 'tab_student_essays', defaultName: 'Student: Essay Tool' },
+                  ].map((item) => (
+                    <div key={item.key}>
+                      <label className="text-[11px] font-semibold text-slate-500 block mb-1">{item.defaultName}</label>
+                      <input
+                        type="text"
+                        value={draftConfig.terminology.tabLabels[item.key] || ''}
+                        placeholder={item.defaultName.split(': ')[1]}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftConfig((prev) => ({
+                            ...prev,
+                            terminology: {
+                              ...prev.terminology,
+                              tabLabels: { ...prev.terminology.tabLabels, [item.key]: val },
+                            },
+                          }));
+                        }}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {activeTab === 'taxonomies' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-           <Card className="border-slate-200 shadow-sm">
-             <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">University & Program Repository Controls</CardTitle>
-             </CardHeader>
-             <CardContent className="p-6 space-y-4">
-               <div className="space-y-3">
-                 <p className="text-xs text-slate-500">Manage target universities, majors, and allowed countries for student selection.</p>
-                 <Button variant="outline" className="w-full justify-between"><span className="flex items-center gap-2">Universities Database</span> <Edit className="w-4 h-4 text-slate-400" /></Button>
-                 <Button variant="outline" className="w-full justify-between"><span className="flex items-center gap-2">Majors & Programs</span> <Edit className="w-4 h-4 text-slate-400" /></Button>
-                 <Button variant="outline" className="w-full justify-between"><span className="flex items-center gap-2">Application Rounds & Intakes</span> <Edit className="w-4 h-4 text-slate-400" /></Button>
-               </div>
-             </CardContent>
-           </Card>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="bg-slate-50 border-b border-slate-200">
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Application Rounds & Intakes</CardTitle>
+            </CardHeader>
+            <CardContent className="p-5 space-y-4">
+              <p className="text-xs text-slate-500">Define supported university application rounds available across student shortlists.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {draftConfig.taxonomies.applicationRounds.map((round) => (
+                  <span key={round} className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-md text-xs font-medium border border-indigo-200 flex items-center gap-1.5">
+                    {round}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: PlatformConfig = {
+                          ...draftConfig,
+                          taxonomies: {
+                            ...draftConfig.taxonomies,
+                            applicationRounds: draftConfig.taxonomies.applicationRounds.filter((r) => r !== round),
+                          },
+                        };
+                        void persistPlatformConfig(next, `Removed application round: ${round}`);
+                      }}
+                      className="text-indigo-400 hover:text-indigo-700 font-bold"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newRoundInput}
+                  onChange={(e) => setNewRoundInput(e.target.value)}
+                  placeholder="e.g., ED II"
+                  className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const val = newRoundInput.trim();
+                    if (!val || draftConfig.taxonomies.applicationRounds.includes(val)) return;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      taxonomies: {
+                        ...draftConfig.taxonomies,
+                        applicationRounds: [...draftConfig.taxonomies.applicationRounds, val],
+                      },
+                    };
+                    setNewRoundInput('');
+                    void persistPlatformConfig(next, `Added application round: ${val}`);
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
-           <Card className="border-slate-200 shadow-sm">
-             <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Document Taxonomy Engine</CardTitle>
-             </CardHeader>
-             <CardContent className="p-6 space-y-4">
-               <div className="space-y-3">
-                 <p className="text-xs text-slate-500">Define categories for Vault uploads and global file size restrictions.</p>
-                 <Button variant="outline" className="w-full justify-between"><span className="flex items-center gap-2">Document Categories</span> <Edit className="w-4 h-4 text-slate-400" /></Button>
-                 <div className="pt-2">
-                   <label className="text-xs font-bold text-slate-700 block mb-1">Max Upload File Size</label>
-                   <select className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                     <option>25 MB</option>
-                     <option>50 MB</option>
-                     <option>100 MB</option>
-                   </select>
-                 </div>
-               </div>
-             </CardContent>
-           </Card>
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="bg-slate-50 border-b border-slate-200">
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Document Taxonomy Engine</CardTitle>
+            </CardHeader>
+            <CardContent className="p-5 space-y-4">
+              <p className="text-xs text-slate-500">Define Vault upload categories and global file size limit.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {draftConfig.taxonomies.documentCategories.map((cat) => (
+                  <span key={cat} className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-medium border border-slate-200 flex items-center gap-1.5">
+                    {cat}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: PlatformConfig = {
+                          ...draftConfig,
+                          taxonomies: {
+                            ...draftConfig.taxonomies,
+                            documentCategories: draftConfig.taxonomies.documentCategories.filter((c) => c !== cat),
+                          },
+                        };
+                        void persistPlatformConfig(next, `Removed document category: ${cat}`);
+                      }}
+                      className="text-slate-400 hover:text-slate-700 font-bold"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newDocCatInput}
+                  onChange={(e) => setNewDocCatInput(e.target.value)}
+                  placeholder="Add document category..."
+                  className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const val = newDocCatInput.trim();
+                    if (!val || draftConfig.taxonomies.documentCategories.includes(val)) return;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      taxonomies: {
+                        ...draftConfig.taxonomies,
+                        documentCategories: [...draftConfig.taxonomies.documentCategories, val],
+                      },
+                    };
+                    setNewDocCatInput('');
+                    void persistPlatformConfig(next, `Added document category: ${val}`);
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+              <div className="pt-2 border-t border-slate-100">
+                <label className="text-xs font-bold text-slate-700 block mb-1">Max Upload File Size</label>
+                <select
+                  value={draftConfig.system.maxUploadMb}
+                  onChange={(e) => {
+                    const mb = Number(e.target.value) || 25;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      system: { ...draftConfig.system, maxUploadMb: mb },
+                    };
+                    void persistPlatformConfig(next, `Updated max upload file size to ${mb} MB`);
+                  }}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value={10}>10 MB</option>
+                  <option value={25}>25 MB</option>
+                  <option value={50}>50 MB</option>
+                  <option value={100}>100 MB</option>
+                </select>
+              </div>
+            </CardContent>
+          </Card>
 
-           <Card className="border-slate-200 shadow-sm">
-             <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Task & Activity Categories</CardTitle>
-             </CardHeader>
-             <CardContent className="p-6 space-y-4">
-               <div className="space-y-3">
-                 <p className="text-xs text-slate-500">Create & manage categories for extracurriculars and task assignments.</p>
-                 <div className="flex gap-2">
-                   <span className="px-2 py-1 bg-indigo-50 text-indigo-700 rounded text-xs font-medium border border-indigo-100 flex items-center gap-1">Internships <Power className="w-3 h-3 rotate-45 cursor-pointer text-indigo-400 hover:text-indigo-600" /></span>
-                   <span className="px-2 py-1 bg-indigo-50 text-indigo-700 rounded text-xs font-medium border border-indigo-100 flex items-center gap-1">Research <Power className="w-3 h-3 rotate-45 cursor-pointer text-indigo-400 hover:text-indigo-600" /></span>
-                 </div>
-                 <div className="flex gap-2">
-                   <span className="px-2 py-1 bg-indigo-50 text-indigo-700 rounded text-xs font-medium border border-indigo-100 flex items-center gap-1">MOOCs <Power className="w-3 h-3 rotate-45 cursor-pointer text-indigo-400 hover:text-indigo-600" /></span>
-                   <span className="px-2 py-1 bg-indigo-50 text-indigo-700 rounded text-xs font-medium border border-indigo-100 flex items-center gap-1">Impact Projects <Power className="w-3 h-3 rotate-45 cursor-pointer text-indigo-400 hover:text-indigo-600" /></span>
-                 </div>
-                 <Button variant="outline" size="sm" className="w-full mt-2 border-dashed"><Plus className="w-4 h-4 mr-2" /> Add New Category</Button>
-               </div>
-             </CardContent>
-           </Card>
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="bg-slate-50 border-b border-slate-200">
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Task & Activity Categories</CardTitle>
+            </CardHeader>
+            <CardContent className="p-5 space-y-4">
+              <p className="text-xs text-slate-500">Create & manage categories for extracurriculars and task assignments.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {draftConfig.taxonomies.taskCategories.map((cat) => (
+                  <span key={cat} className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-md text-xs font-medium border border-indigo-100 flex items-center gap-1.5">
+                    {cat}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: PlatformConfig = {
+                          ...draftConfig,
+                          taxonomies: {
+                            ...draftConfig.taxonomies,
+                            taskCategories: draftConfig.taxonomies.taskCategories.filter((c) => c !== cat),
+                          },
+                        };
+                        void persistPlatformConfig(next, `Removed task category: ${cat}`);
+                      }}
+                      className="text-indigo-400 hover:text-indigo-700 font-bold"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newTaskCatInput}
+                  onChange={(e) => setNewTaskCatInput(e.target.value)}
+                  placeholder="Add task category..."
+                  className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const val = newTaskCatInput.trim();
+                    if (!val || draftConfig.taxonomies.taskCategories.includes(val)) return;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      taxonomies: {
+                        ...draftConfig.taxonomies,
+                        taskCategories: [...draftConfig.taxonomies.taskCategories, val],
+                      },
+                    };
+                    setNewTaskCatInput('');
+                    void persistPlatformConfig(next, `Added task category: ${val}`);
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
@@ -1501,62 +2104,46 @@ export default function TeamSettings() {
               </CardContent>
             </Card>
 
-           <Card className="border-slate-200 shadow-sm">
-             <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Email & SMS Gateways</CardTitle>
-             </CardHeader>
-             <CardContent className="p-6 space-y-4">
-               <div className="space-y-3">
-                 <div className="flex items-center justify-between p-3 border border-slate-200 rounded-lg">
-                   <div className="flex items-center gap-3">
-                     <div className="w-8 h-8 bg-blue-100 text-blue-700 rounded-full flex items-center justify-center">
-                       <Activity className="w-4 h-4" />
-                     </div>
-                     <div>
-                       <div className="font-semibold text-sm">SendGrid Email API</div>
-                       <div className="text-xs text-slate-500">Connected & Verified</div>
-                     </div>
-                   </div>
-                   <Button variant="ghost" size="sm" className="text-slate-500"><Edit className="w-4 h-4" /></Button>
-                 </div>
-                 <div className="flex items-center justify-between p-3 border border-slate-200 rounded-lg">
-                   <div className="flex items-center gap-3">
-                     <div className="w-8 h-8 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center">
-                       <Activity className="w-4 h-4" />
-                     </div>
-                     <div>
-                       <div className="font-semibold text-sm">Twilio WhatsApp API</div>
-                       <div className="text-xs text-slate-500">Connected & Verified</div>
-                     </div>
-                   </div>
-                   <Button variant="ghost" size="sm" className="text-slate-500"><Edit className="w-4 h-4" /></Button>
-                 </div>
-               </div>
-             </CardContent>
-           </Card>
-
-           <Card className="border-slate-200 shadow-sm">
+           <Card className="border-slate-200 shadow-sm md:col-span-2">
              <CardHeader className="bg-slate-50 border-b border-slate-200">
                <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Automated Notification Triggers</CardTitle>
              </CardHeader>
              <CardContent className="p-6 space-y-4">
                <div className="space-y-4">
-                 {[
-                   { name: 'Draft Submission Alert', desc: 'Notify counselors when student submits essay' },
-                   { name: 'Schedule Reminders', desc: 'SMS/Email 24hr & 1hr before classes' },
-                   { name: 'Task Overdue Warning', desc: 'Alert when project deadline is missed' }
-                 ].map(trigger => (
-                   <div key={trigger.name} className="flex justify-between items-center pb-3 border-b border-slate-100 last:border-0 last:pb-0">
-                     <div>
-                       <div className="font-semibold text-sm text-slate-900">{trigger.name}</div>
-                       <div className="text-xs text-slate-500">{trigger.desc}</div>
+                 {(
+                   [
+                     { key: 'draftSubmissionAlert' as const, name: 'Draft Submission Alert', desc: 'Notify counselors in-app when a student submits an essay or Launchpad exercise' },
+                     { key: 'scheduleReminders' as const, name: 'Schedule Reminders', desc: 'Send session reminders before scheduled counseling & SAT classes' },
+                     { key: 'taskOverdueWarning' as const, name: 'Task Overdue Warning', desc: 'Flag overdue tasks on counselor & student dashboards' },
+                     { key: 'parentSummaryEmails' as const, name: 'Parent / Guardian Progress Digest', desc: 'Include parent/guardian summary flags on monthly reports' },
+                   ]
+                 ).map((trigger) => {
+                   const isOn = Boolean(draftConfig.notifications[trigger.key]);
+                   return (
+                     <div key={trigger.key} className="flex justify-between items-center pb-3 border-b border-slate-100 last:border-0 last:pb-0">
+                       <div>
+                         <div className="font-semibold text-sm text-slate-900">{trigger.name}</div>
+                         <div className="text-xs text-slate-500">{trigger.desc}</div>
+                       </div>
+                       <button
+                         type="button"
+                         onClick={() => {
+                           const next: PlatformConfig = {
+                             ...draftConfig,
+                             notifications: { ...draftConfig.notifications, [trigger.key]: !isOn },
+                           };
+                           void persistPlatformConfig(next, `${!isOn ? 'Enabled' : 'Disabled'} notification trigger: ${trigger.name}`);
+                         }}
+                         className={cn(
+                           "w-11 h-6 rounded-full relative transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500",
+                           isOn ? "bg-indigo-600" : "bg-slate-200"
+                         )}
+                       >
+                         <span className={cn("absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200 shadow-sm", isOn ? "translate-x-5" : "")} />
+                       </button>
                      </div>
-                     <button className="w-10 h-5 bg-indigo-600 rounded-full relative focus:outline-none">
-                       <span className="absolute left-1 top-1 w-3 h-3 bg-white rounded-full translate-x-5 transition-transform shadow-sm"></span>
-                     </button>
-                   </div>
-                 ))}
-                 <Button variant="outline" className="w-full mt-4"><span className="flex items-center gap-2"><Edit className="w-4 h-4" /> Open Email Template Builder</span></Button>
+                   );
+                 })}
                </div>
              </CardContent>
            </Card>
@@ -1589,117 +2176,324 @@ export default function TeamSettings() {
       )}
 
       {activeTab === 'calendar' && (
-        <div className="space-y-8">
-          <SuggestedSchedulerRulesCard />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="bg-slate-50 border-b border-slate-200">
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Academic Intake Cycles & Timezone</CardTitle>
+            </CardHeader>
+            <CardContent className="p-6 space-y-5">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Institution Primary Timezone</label>
+                <select
+                  value={draftConfig.organization.primaryTimezone}
+                  onChange={(e) => {
+                    const tz = e.target.value;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      organization: { ...draftConfig.organization, primaryTimezone: tz },
+                    };
+                    void persistPlatformConfig(next, `Updated primary timezone to ${tz}`);
+                  }}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option>Asia/Kolkata (IST)</option>
+                  <option>America/New_York (EST)</option>
+                  <option>Europe/London (GMT)</option>
+                  <option>Asia/Dubai (GST)</option>
+                  <option>Asia/Singapore (SGT)</option>
+                </select>
+              </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-             <ZohoSetupDiagnosticsPanel currentUser={currentUser} />
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Default Active Intake Cycle</label>
+                <select
+                  value={draftConfig.organization.activeIntake}
+                  onChange={(e) => {
+                    const intake = e.target.value;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      organization: { ...draftConfig.organization, activeIntake: intake },
+                    };
+                    void persistPlatformConfig(next, `Set default active intake to ${intake}`);
+                  }}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  {draftConfig.organization.availableIntakes.map((intake) => (
+                    <option key={intake} value={intake}>{intake}</option>
+                  ))}
+                </select>
+              </div>
 
-             <Card className="border-slate-200 shadow-sm">
-               <CardHeader className="bg-slate-50 border-b border-slate-200">
-                 <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Global Holidays & Timezones</CardTitle>
-               </CardHeader>
-               <CardContent className="p-6 space-y-4">
-                 <div className="space-y-4">
-                   <div>
-                     <label className="text-xs font-bold text-slate-700 block mb-1">Institution Primary Timezone</label>
-                     <select className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                       <option>Asia/Kolkata (IST)</option>
-                       <option>America/New_York (EST)</option>
-                       <option>Europe/London (GMT)</option>
-                     </select>
-                   </div>
-                   <div className="pt-2">
-                     <div className="flex justify-between items-center mb-2">
-                       <span className="text-xs font-bold text-slate-700 block">Upcoming Blocked Dates (Holidays)</span>
-                       <Button variant="ghost" size="sm" className="text-indigo-600 h-6 px-2 text-xs"><Plus className="w-3 h-3 mr-1" /> Add</Button>
-                     </div>
-                     <div className="space-y-2">
-                       <div className="flex justify-between items-center text-sm border border-slate-200 p-2 rounded-lg">
-                         <span>Diwali Break</span>
-                         <span className="text-slate-500 text-xs">Nov 10 - Nov 14</span>
-                       </div>
-                       <div className="flex justify-between items-center text-sm border border-slate-200 p-2 rounded-lg">
-                         <span>Winter Break</span>
-                         <span className="text-slate-500 text-xs">Dec 24 - Jan 02</span>
-                       </div>
-                     </div>
-                   </div>
-                 </div>
-               </CardContent>
-             </Card>
-          </div>
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="text-xs font-bold text-slate-700 block">Available Intakes</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {draftConfig.organization.availableIntakes.map((intake) => (
+                    <span key={intake} className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-md text-xs font-medium border border-indigo-200 flex items-center gap-1.5">
+                      {intake}
+                      {draftConfig.organization.availableIntakes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const remaining = draftConfig.organization.availableIntakes.filter((i) => i !== intake);
+                            const next: PlatformConfig = {
+                              ...draftConfig,
+                              organization: {
+                                ...draftConfig.organization,
+                                availableIntakes: remaining,
+                                activeIntake: draftConfig.organization.activeIntake === intake ? remaining[0] : draftConfig.organization.activeIntake,
+                              },
+                            };
+                            void persistPlatformConfig(next, `Removed intake cycle: ${intake}`);
+                          }}
+                          className="text-indigo-400 hover:text-indigo-700 font-bold"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={newIntakeInput}
+                    onChange={(e) => setNewIntakeInput(e.target.value)}
+                    placeholder="e.g., Fall 2029"
+                    className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const val = newIntakeInput.trim();
+                      if (!val || draftConfig.organization.availableIntakes.includes(val)) return;
+                      const next: PlatformConfig = {
+                        ...draftConfig,
+                        organization: {
+                          ...draftConfig.organization,
+                          availableIntakes: [...draftConfig.organization.availableIntakes, val],
+                        },
+                      };
+                      setNewIntakeInput('');
+                      void persistPlatformConfig(next, `Added intake cycle: ${val}`);
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1" /> Add
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="bg-slate-50 border-b border-slate-200">
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Global Blocked Dates (Holidays)</CardTitle>
+            </CardHeader>
+            <CardContent className="p-6 space-y-4">
+              <div className="space-y-2">
+                {draftConfig.organization.blockedHolidays.map((hol) => (
+                  <div key={hol.id} className="flex justify-between items-center text-sm border border-slate-200 p-2.5 rounded-lg bg-slate-50/50">
+                    <div>
+                      <span className="font-semibold text-slate-900">{hol.name}</span>
+                      <span className="text-slate-500 text-xs block">{hol.startDate} → {hol.endDate}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: PlatformConfig = {
+                          ...draftConfig,
+                          organization: {
+                            ...draftConfig.organization,
+                            blockedHolidays: draftConfig.organization.blockedHolidays.filter((h) => h.id !== hol.id),
+                          },
+                        };
+                        void persistPlatformConfig(next, `Removed holiday: ${hol.name}`);
+                      }}
+                      className="text-rose-500 hover:text-rose-700 p-1"
+                      title="Remove holiday"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+                {draftConfig.organization.blockedHolidays.length === 0 && (
+                  <p className="text-xs text-slate-400 text-center py-3">No holidays configured.</p>
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <label className="text-xs font-bold text-slate-700 block">Add Holiday Block</label>
+                <input
+                  type="text"
+                  value={newHolidayName}
+                  onChange={(e) => setNewHolidayName(e.target.value)}
+                  placeholder="Holiday name (e.g., Spring Break)"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    value={newHolidayStart}
+                    onChange={(e) => setNewHolidayStart(e.target.value)}
+                    className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="date"
+                    value={newHolidayEnd}
+                    onChange={(e) => setNewHolidayEnd(e.target.value)}
+                    className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    if (!newHolidayName.trim() || !newHolidayStart || !newHolidayEnd) return;
+                    const next: PlatformConfig = {
+                      ...draftConfig,
+                      organization: {
+                        ...draftConfig.organization,
+                        blockedHolidays: [
+                          ...draftConfig.organization.blockedHolidays,
+                          {
+                            id: `hol-${Date.now()}`,
+                            name: newHolidayName.trim(),
+                            startDate: newHolidayStart,
+                            endDate: newHolidayEnd,
+                          },
+                        ],
+                      },
+                    };
+                    const addedName = newHolidayName.trim();
+                    setNewHolidayName('');
+                    setNewHolidayStart('');
+                    setNewHolidayEnd('');
+                    void persistPlatformConfig(next, `Added holiday block: ${addedName}`);
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1.5" /> Add Blocked Holiday
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
       {activeTab === 'billing' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-           <Card className="border-slate-200 shadow-sm lg:col-span-2">
-             <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Service Packages & Subscriptions</CardTitle>
-             </CardHeader>
-             <CardContent className="p-0">
-               <table className="w-full text-left text-sm whitespace-nowrap">
-                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                   <tr>
-                     <th className="px-6 py-4">Package Tier</th>
-                     <th className="px-6 py-4">Counseling Sessions</th>
-                     <th className="px-6 py-4">Essay Reviews</th>
-                     <th className="px-6 py-4">Status</th>
-                     <th className="px-6 py-4 text-right">Actions</th>
-                   </tr>
-                 </thead>
-                 <tbody className="divide-y divide-slate-100 bg-white">
-                   <tr className="hover:bg-slate-50">
-                     <td className="px-6 py-4 font-bold text-slate-900">SAT Prep Only</td>
-                     <td className="px-6 py-4 text-slate-600">0</td>
-                     <td className="px-6 py-4 text-slate-600">0</td>
-                     <td className="px-6 py-4"><span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded">Active</span></td>
-                     <td className="px-6 py-4 text-right"><Button variant="ghost" size="sm" className="text-slate-500"><Edit className="w-4 h-4" /></Button></td>
-                   </tr>
-                   <tr className="hover:bg-slate-50">
-                     <td className="px-6 py-4 font-bold text-slate-900">Comprehensive UG Admissions</td>
-                     <td className="px-6 py-4 text-slate-600">12 Sessions</td>
-                     <td className="px-6 py-4 text-slate-600">Unlimited</td>
-                     <td className="px-6 py-4"><span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded">Active</span></td>
-                     <td className="px-6 py-4 text-right"><Button variant="ghost" size="sm" className="text-slate-500"><Edit className="w-4 h-4" /></Button></td>
-                   </tr>
-                   <tr className="hover:bg-slate-50">
-                     <td className="px-6 py-4 font-bold text-slate-900">Ivy League Mentorship</td>
-                     <td className="px-6 py-4 text-slate-600">Unlimited</td>
-                     <td className="px-6 py-4 text-slate-600">Unlimited</td>
-                     <td className="px-6 py-4"><span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded">Active</span></td>
-                     <td className="px-6 py-4 text-right"><Button variant="ghost" size="sm" className="text-slate-500"><Edit className="w-4 h-4" /></Button></td>
-                   </tr>
-                 </tbody>
-               </table>
-               <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-center">
-                 <Button variant="outline" size="sm" className="bg-white"><Plus className="w-4 h-4 mr-2" /> Create New Package Tier</Button>
-               </div>
-             </CardContent>
-           </Card>
-           
-           <Card className="border-slate-200 shadow-sm">
-             <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Payment Gateway</CardTitle>
-             </CardHeader>
-             <CardContent className="p-6 space-y-4">
-               <div className="flex items-center justify-between p-3 border border-indigo-200 bg-indigo-50 rounded-lg">
-                 <div className="flex items-center gap-3">
-                   <div className="w-8 h-8 bg-indigo-100 text-indigo-700 rounded-full flex items-center justify-center">
-                     <CreditCard className="w-4 h-4" />
-                   </div>
-                   <div>
-                     <div className="font-semibold text-sm text-indigo-900">Stripe Live Mode</div>
-                     <div className="text-xs text-indigo-700">Connected & Processing</div>
-                   </div>
-                 </div>
-                 <Button variant="ghost" size="sm" className="text-indigo-700 hover:bg-indigo-100"><Edit className="w-4 h-4" /></Button>
-               </div>
-               <Button variant="outline" className="w-full mt-2"><span className="flex items-center gap-2">Manage Discount Coupons</span></Button>
-               <Button variant="outline" className="w-full"><span className="flex items-center gap-2">Configure Invoice Settings</span></Button>
-             </CardContent>
-           </Card>
+        <div className="space-y-6">
+          <Card className="border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="bg-slate-50 border-b border-slate-200">
+              <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Service Packages & Session Quotas</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-left text-sm whitespace-nowrap">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                  <tr>
+                    <th className="px-6 py-4">Package Tier</th>
+                    <th className="px-6 py-4">Counseling Sessions</th>
+                    <th className="px-6 py-4">Essay Reviews</th>
+                    <th className="px-6 py-4">Status</th>
+                    <th className="px-6 py-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {draftConfig.packages.map((pkg) => (
+                    <tr key={pkg.id} className="hover:bg-slate-50">
+                      <td className="px-6 py-4 font-bold text-slate-900">{pkg.name}</td>
+                      <td className="px-6 py-4 text-slate-600">{pkg.counselingSessions}</td>
+                      <td className="px-6 py-4 text-slate-600">{pkg.essayReviews}</td>
+                      <td className="px-6 py-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextStatus = pkg.status === 'Active' ? 'Paused' : 'Active';
+                            const next: PlatformConfig = {
+                              ...draftConfig,
+                              packages: draftConfig.packages.map((p) => (p.id === pkg.id ? { ...p, status: nextStatus } : p)),
+                            };
+                            void persistPlatformConfig(next, `Changed package "${pkg.name}" status to ${nextStatus}`);
+                          }}
+                          className={cn(
+                            "px-2.5 py-1 text-xs font-bold rounded-md border",
+                            pkg.status === 'Active'
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          )}
+                        >
+                          {pkg.status}
+                        </button>
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-rose-500 hover:text-rose-700"
+                          onClick={() => {
+                            const next: PlatformConfig = {
+                              ...draftConfig,
+                              packages: draftConfig.packages.filter((p) => p.id !== pkg.id),
+                            };
+                            void persistPlatformConfig(next, `Removed package tier: ${pkg.name}`);
+                          }}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+            <div className="p-4 border-t border-slate-100 bg-slate-50 grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <input
+                type="text"
+                value={newPkgName}
+                onChange={(e) => setNewPkgName(e.target.value)}
+                placeholder="New package name..."
+                className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+              />
+              <input
+                type="text"
+                value={newPkgSessions}
+                onChange={(e) => setNewPkgSessions(e.target.value)}
+                placeholder="Sessions (e.g. 12 Sessions)"
+                className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+              />
+              <input
+                type="text"
+                value={newPkgEssays}
+                onChange={(e) => setNewPkgEssays(e.target.value)}
+                placeholder="Essay reviews (e.g. Unlimited)"
+                className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+              />
+              <Button
+                size="sm"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs"
+                onClick={() => {
+                  if (!newPkgName.trim()) return;
+                  const next: PlatformConfig = {
+                    ...draftConfig,
+                    packages: [
+                      ...draftConfig.packages,
+                      {
+                        id: `pkg-${Date.now()}`,
+                        name: newPkgName.trim(),
+                        counselingSessions: newPkgSessions.trim() || '0',
+                        essayReviews: newPkgEssays.trim() || '0',
+                        status: 'Active',
+                      },
+                    ],
+                  };
+                  const created = newPkgName.trim();
+                  setNewPkgName('');
+                  void persistPlatformConfig(next, `Created service package tier: ${created}`);
+                }}
+              >
+                <Plus className="w-3.5 h-3.5 mr-1.5" /> Add Package Tier
+              </Button>
+            </div>
+          </Card>
         </div>
       )}
 
@@ -1708,85 +2502,147 @@ export default function TeamSettings() {
            {currentUser && <ZohoSetupDiagnosticsPanel currentUser={currentUser} />}
            <Card className="border-slate-200 shadow-sm">
              <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">API Keys & Integrations</CardTitle>
+               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">Active Platform Integrations</CardTitle>
              </CardHeader>
-             <CardContent className="p-6 space-y-6">
-               <div className="space-y-4">
-                 {[
-                   { name: 'Zoho Meeting OAuth 2.0 (.com)', status: 'Managed', desc: 'Per-counselor OAuth & automated meeting provisioning configured under Calendar & Links' },
-                   { name: 'SendGrid / WhatsApp API Engine', status: 'Connected', desc: 'Triggers email/SMS alerts for essay feedback' },
-                   { name: 'AI Quality Assistant (OpenAI)', status: 'Connected', desc: 'Powers live essay grammar & tone check' }
-                 ].map((api, idx) => (
-                   <div key={idx} className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 p-4 border border-slate-200 rounded-xl bg-slate-50/50">
-                     <div>
-                       <div className="font-semibold text-slate-900 flex items-center gap-2">
-                         <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                         {api.name}
-                       </div>
-                       <p className="text-xs text-slate-500 mt-1">{api.desc}</p>
+             <CardContent className="p-6 space-y-4">
+               {[
+                 { name: 'Zoho Meeting OAuth 2.0', status: 'Managed', desc: 'Per-counselor OAuth & automated meeting provisioning configured in Zoho Diagnostics' },
+                 { name: 'Zoho Cliq Webhook Dispatch', status: zohoCliqWebhookUrl ? 'Configured' : 'Not Set', desc: 'Mentor chat request cards & confirmations configured under Communication & Alerts' },
+                 { name: 'Google Gemini AI (@google/genai)', status: draftConfig.system.aiFeaturesEnabled ? 'Enabled' : 'Disabled', desc: 'Powers live essay proofreading, narrative angles, and Launchpad parsing' }
+               ].map((api, idx) => (
+                 <div key={idx} className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 p-4 border border-slate-200 rounded-xl bg-slate-50/50">
+                   <div>
+                     <div className="font-semibold text-slate-900 flex items-center gap-2 text-sm">
+                       <span className={cn("w-2 h-2 rounded-full", api.status === 'Disabled' || api.status === 'Not Set' ? 'bg-amber-500' : 'bg-emerald-500')} />
+                       {api.name}
                      </div>
+                     <p className="text-xs text-slate-500 mt-1">{api.desc}</p>
                    </div>
-                 ))}
-               </div>
-               <div className="flex gap-3 pt-4 border-t border-slate-100">
-                 <Button onClick={() => addAuditLog('Regenerated API Keys')} variant="outline" className="bg-white flex-1 hover:bg-slate-50">
-                   <RefreshCw className="w-4 h-4 mr-2 text-slate-500" /> Regenerate API Keys
-                 </Button>
-                 <Button onClick={() => addAuditLog('Configured Webhooks')} variant="outline" className="bg-white flex-1 hover:bg-slate-50">
-                   <Code className="w-4 h-4 mr-2 text-slate-500" /> Configure Webhooks
-                 </Button>
-               </div>
+                   <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 shrink-0">{api.status}</span>
+                 </div>
+               ))}
              </CardContent>
            </Card>
 
-           <Card className="border-slate-200 shadow-sm">
+           <Card className="border-slate-200 shadow-sm md:col-span-2">
              <CardHeader className="bg-slate-50 border-b border-slate-200">
-               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">System Configuration & Environment</CardTitle>
+               <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-900">System Configuration & Security Enforcement</CardTitle>
              </CardHeader>
              <CardContent className="p-6 space-y-6">
-               <div className="space-y-6">
-                 <div className="flex justify-between items-center">
+               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                 <div className="flex justify-between items-center p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                    <div>
-                     <div className="font-semibold text-slate-900">Environment Mode</div>
-                     <div className="text-xs text-slate-500 mt-0.5">Toggle between live and test databases</div>
+                     <div className="font-semibold text-slate-900 text-sm">Environment Mode</div>
+                     <div className="text-xs text-slate-500 mt-0.5">Persisted portal environment label</div>
                    </div>
-                   <select value={envMode} onChange={e => { setEnvMode(e.target.value); addAuditLog(`Environment set to ${e.target.value}`); }} className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
-                     <option>Production (Live)</option>
-                     <option>Staging (Testing)</option>
+                   <select
+                     value={draftConfig.system.environmentMode}
+                     onChange={(e) => {
+                       const mode = e.target.value as 'Production (Live)' | 'Staging (Testing)';
+                       const next: PlatformConfig = { ...draftConfig, system: { ...draftConfig.system, environmentMode: mode } };
+                       void persistPlatformConfig(next, `Environment set to ${mode}`);
+                     }}
+                     className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                   >
+                     <option value="Production (Live)">Production (Live)</option>
+                     <option value="Staging (Testing)">Staging (Testing)</option>
                    </select>
                  </div>
-                 
-                 <div className="flex justify-between items-center pt-4 border-t border-slate-100">
+
+                 <div className="flex justify-between items-center p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                    <div>
-                     <div className="font-semibold text-slate-900">Maintenance Mode</div>
-                     <div className="text-xs text-slate-500 mt-0.5">Lock Student Portal for updates</div>
+                     <div className="font-semibold text-slate-900 text-sm">AI Features (Gemini)</div>
+                     <div className="text-xs text-slate-500 mt-0.5">Enable AI essay & narrative assistants</div>
                    </div>
-                   <button 
-                     onClick={() => { setMaintenanceMode(!maintenanceMode); addAuditLog(`${!maintenanceMode ? 'Enabled' : 'Disabled'} Maintenance Mode`); }}
-                     className={cn("w-12 h-6 rounded-full relative transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500", maintenanceMode ? "bg-red-500" : "bg-slate-200")}
+                   <button
+                     type="button"
+                     onClick={() => {
+                       const nextVal = !draftConfig.system.aiFeaturesEnabled;
+                       const next: PlatformConfig = { ...draftConfig, system: { ...draftConfig.system, aiFeaturesEnabled: nextVal } };
+                       void persistPlatformConfig(next, `${nextVal ? 'Enabled' : 'Disabled'} Gemini AI features`);
+                     }}
+                     className={cn("w-12 h-6 rounded-full relative transition-colors duration-200", draftConfig.system.aiFeaturesEnabled ? "bg-indigo-600" : "bg-slate-200")}
                    >
-                     <span className={cn("absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200", maintenanceMode ? "translate-x-6" : "")}></span>
+                     <span className={cn("absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200", draftConfig.system.aiFeaturesEnabled ? "translate-x-6" : "")} />
                    </button>
                  </div>
 
-                 <div className="flex justify-between items-center pt-4 border-t border-slate-100">
+                 <div className="flex justify-between items-center p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                    <div>
-                     <div className="font-semibold text-slate-900">Global Upload Limit</div>
+                     <div className="font-semibold text-slate-900 text-sm">Global Upload Limit</div>
+                     <div className="text-xs text-slate-500 mt-0.5">Maximum allowed upload size</div>
                    </div>
-                   <select value={uploadLimit} onChange={(e) => { setUploadLimit(e.target.value); addAuditLog(`Updated Upload Limit to ${e.target.value}`); }} className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
-                     <option>Max File Size: 25 MB</option>
-                     <option>Max File Size: 50 MB</option>
+                   <select
+                     value={draftConfig.system.maxUploadMb}
+                     onChange={(e) => {
+                       const mb = Number(e.target.value) || 25;
+                       const next: PlatformConfig = { ...draftConfig, system: { ...draftConfig.system, maxUploadMb: mb } };
+                       void persistPlatformConfig(next, `Updated Global Upload Limit to ${mb} MB`);
+                     }}
+                     className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                   >
+                     <option value={10}>10 MB</option>
+                     <option value={25}>25 MB</option>
+                     <option value={50}>50 MB</option>
+                     <option value={100}>100 MB</option>
                    </select>
                  </div>
 
-                 <div className="flex justify-between items-center pt-4 border-t border-slate-100">
+                 <div className="flex justify-between items-center p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                    <div>
-                     <div className="font-semibold text-slate-900">Session Timeout Limit</div>
+                     <div className="font-semibold text-slate-900 text-sm">Idle Session Timeout</div>
+                     <div className="text-xs text-slate-500 mt-0.5">Auto sign-out inactive users</div>
                    </div>
-                   <select value={sessionLimit} onChange={(e) => { setSessionLimit(e.target.value); addAuditLog(`Updated Session Timeout to ${e.target.value}`); }} className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
-                     <option>Auto-logout after 60 Mins</option>
-                     <option>Auto-logout after 120 Mins</option>
+                   <select
+                     value={draftConfig.system.sessionTimeoutMinutes}
+                     onChange={(e) => {
+                       const mins = Number(e.target.value);
+                       const next: PlatformConfig = { ...draftConfig, system: { ...draftConfig.system, sessionTimeoutMinutes: mins } };
+                       void persistPlatformConfig(next, `Updated Session Timeout to ${mins === 0 ? 'Disabled' : `${mins} Mins`}`);
+                     }}
+                     className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                   >
+                     <option value={30}>30 Minutes</option>
+                     <option value={60}>60 Minutes</option>
+                     <option value={120}>120 Minutes</option>
+                     <option value={0}>Never (Disabled)</option>
                    </select>
+                 </div>
+               </div>
+
+               <div className="p-4 rounded-xl border border-rose-200/80 bg-rose-50/40 space-y-3">
+                 <div className="flex justify-between items-center">
+                   <div>
+                     <div className="font-semibold text-slate-900 text-sm">Student Portal Maintenance Mode</div>
+                     <div className="text-xs text-slate-500 mt-0.5">Immediately locks all `/student/*` routes with the maintenance notice below (Team Portal stays accessible)</div>
+                   </div>
+                   <button
+                     type="button"
+                     onClick={() => {
+                       const nextVal = !draftConfig.system.maintenanceMode;
+                       const next: PlatformConfig = { ...draftConfig, system: { ...draftConfig.system, maintenanceMode: nextVal } };
+                       void persistPlatformConfig(next, `${nextVal ? 'Enabled' : 'Disabled'} Student Portal Maintenance Mode`);
+                     }}
+                     className={cn("w-12 h-6 rounded-full relative transition-colors duration-200", draftConfig.system.maintenanceMode ? "bg-rose-600" : "bg-slate-200")}
+                   >
+                     <span className={cn("absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform duration-200", draftConfig.system.maintenanceMode ? "translate-x-6" : "")} />
+                   </button>
+                 </div>
+                 <div className="flex gap-2">
+                   <input
+                     type="text"
+                     value={draftConfig.system.maintenanceMessage}
+                     onChange={(e) => setDraftConfig((prev) => ({ ...prev, system: { ...prev.system, maintenanceMessage: e.target.value } }))}
+                     placeholder="Maintenance message shown to students..."
+                     className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                   />
+                   <Button
+                     size="sm"
+                     variant="outline"
+                     onClick={() => void persistPlatformConfig(draftConfig, 'Updated Maintenance Mode message')}
+                   >
+                     Save Message
+                   </Button>
                  </div>
                </div>
              </CardContent>
@@ -1861,14 +2717,17 @@ export default function TeamSettings() {
       )}
 
       {activeTab === 'audit' && (
-        <Card className="border-slate-200 shadow-sm">
+        <Card className="border-slate-200 shadow-sm overflow-hidden">
           <div className="p-6 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Global System Audit Logs</h3>
-             <Button variant="outline" size="sm" className="bg-white">
-               Export Logs (CSV)
-             </Button>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Global System Audit Logs</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Persisted to Firestore (`portal_settings/audit_logs`)</p>
+            </div>
+            <Button variant="outline" size="sm" className="bg-white" onClick={handleExportAuditCsv} disabled={auditLogs.length === 0}>
+              <Download className="w-3.5 h-3.5 mr-1.5" /> Export Logs (CSV)
+            </Button>
           </div>
-          <div className="p-0">
+          <div className="p-0 overflow-x-auto">
             <table className="w-full text-left text-sm whitespace-nowrap">
                <thead className="bg-white border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
                  <tr>
@@ -1885,10 +2744,118 @@ export default function TeamSettings() {
                      <td className="px-6 py-4 text-slate-700">{log.action}</td>
                    </tr>
                  ))}
+                 {auditLogs.length === 0 && (
+                   <tr>
+                     <td colSpan={3} className="px-6 py-8 text-center text-xs text-slate-400">
+                       No audit events recorded yet. Configuration changes will appear here automatically.
+                     </td>
+                   </tr>
+                 )}
                </tbody>
             </table>
           </div>
         </Card>
+      )}
+        </div>
+      </div>
+
+      {/* Create Custom Role Modal */}
+      {isNewRoleModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-200">
+            <div className="p-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+              <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">Create New Role</h3>
+              <button onClick={() => setIsNewRoleModalOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold">×</button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Role Name</label>
+                <input
+                  type="text"
+                  value={newRoleNameInput}
+                  onChange={(e) => setNewRoleNameInput(e.target.value)}
+                  placeholder="e.g., Essay Specialist or Parent Liaison"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Clone Permissions From (Optional)</label>
+                <select
+                  value={newRoleCloneFrom}
+                  onChange={(e) => setNewRoleCloneFrom(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                >
+                  <option value="">Start from Default Template</option>
+                  {roles.filter((r) => r !== 'STUDENT_ACCESS').map((r) => (
+                    <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Default Data Scope</label>
+                <select
+                  value={newRoleDefaultScope}
+                  onChange={(e) => setNewRoleDefaultScope(e.target.value as 'Global Scope' | 'Assigned Scope')}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                >
+                  <option value="Assigned Scope">Assigned Scope (Only assigned students)</option>
+                  <option value="Global Scope">Global Scope (All students)</option>
+                </select>
+              </div>
+            </div>
+            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setIsNewRoleModalOpen(false)}>Cancel</Button>
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => {
+                  const created = createCustomRole(newRoleNameInput, newRoleCloneFrom || undefined, newRoleDefaultScope);
+                  if (created) {
+                    setSelectedRoleForPerms(created);
+                    setIsNewRoleModalOpen(false);
+                  }
+                }}
+              >
+                Create Role
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rename Role Modal */}
+      {isRenameRoleOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl border border-slate-200">
+            <div className="p-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+              <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">Rename Role</h3>
+              <button onClick={() => setIsRenameRoleOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold">×</button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-slate-500">Renaming <strong>{selectedRoleForPerms}</strong> will also update all staff members currently assigned to this role.</p>
+              <input
+                type="text"
+                value={renameRoleInput}
+                onChange={(e) => setRenameRoleInput(e.target.value)}
+                className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setIsRenameRoleOpen(false)}>Cancel</Button>
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => {
+                  const renamed = renameCustomRole(selectedRoleForPerms, renameRoleInput);
+                  if (renamed) {
+                    setSelectedRoleForPerms(renamed);
+                    setIsRenameRoleOpen(false);
+                  }
+                }}
+              >
+                Rename
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Add / Edit Staff Modal */}

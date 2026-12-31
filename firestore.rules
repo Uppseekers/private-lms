@@ -58,11 +58,31 @@ service cloud.firestore {
     }
 
     function isActiveStaff() {
-      return isPortalAuthenticated();
+      return isAdmin()
+        || (isPortalAuthenticated() && hasStaffDir() && staffDirData().status == 'Active');
     }
 
     function hasGlobalStaffAccess() {
-      return isPortalAuthenticated();
+      return isAdmin()
+        || (
+          isActiveStaff() &&
+          hasStaffDir() && (
+            staffDirData().role.upper().replace('[ _-]+', '_') in [
+              'SYSTEM_ADMIN',
+              'CATEGORY_MANAGER',
+              'CATEGORY_LEAD',
+              'OPERATIONS_LEAD',
+              'OPS_LEAD',
+              'ACADEMIC_DIRECTOR',
+              'HEAD_COUNSELOR'
+            ] ||
+            (
+              'students' in staffDirData() &&
+              staffDirData().students is string &&
+              staffDirData().students.lower() in ['all', 'all students', 'global', 'global scope']
+            )
+          )
+        );
     }
 
     function canSelfSyncStaffDirectory(emailKey, data) {
@@ -90,7 +110,7 @@ service cloud.firestore {
     }
 
     function isAssignedCounselorOnDoc(docData) {
-      return isActiveStaff() && (
+      return isActiveStaff() && hasStaffDir() && (
         ('counselorId' in docData && docData.counselorId == staffDirData().staffId) ||
         ('mentorId' in docData && docData.mentorId == staffDirData().staffId) ||
         ('name' in staffDirData() && (
@@ -705,12 +725,46 @@ service cloud.firestore {
         (isActiveStaff() && 'firstName' in staffDirData() && staffDirData().firstName.size() >= 3 && existing().satMathMentor == staffDirData().firstName) ||
         (isActiveStaff() && 'firstName' in staffDirData() && staffDirData().firstName.size() >= 3 && existing().satVerbalMentor == staffDirData().firstName)
       ));
-      allow create, update: if isPortalAuthenticated() && isValidId(studentId);
+      allow create: if (isAdmin() || isActiveStaff())
+        && isValidId(studentId)
+        && isValidStudent(incoming())
+        && incoming().keys().hasAll(['id', 'name', 'email'])
+        && incoming().id == studentId;
+      allow update: if isPortalAuthenticated()
+        && isValidId(studentId)
+        && isValidStudent(incoming())
+        && hasUnchangedOrInitializedDocId(studentId)
+        && (
+          isAdmin() ||
+          hasGlobalStaffAccess() ||
+          (
+            isActiveStaff() &&
+            (isEmailAuthorizedInDoc(existing()) || isAssignedCounselorOnDoc(existing())) &&
+            (!('email' in existing()) || incoming().email == existing().email) &&
+            !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'uid', 'password'])
+          ) ||
+          (
+            'email' in existing() &&
+            existing().email is string &&
+            existing().email.lower() == authEmailLower() &&
+            (!('email' in incoming()) || incoming().email == existing().email) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'id', 'tasks', 'essays', 'documents', 'activities',
+              'extracurriculars', 'academicScores', 'credentials', 'operationalLogs',
+              'phone', 'intake', 'school', 'grade',
+              'curriculum', 'gpa', 'classRank', 'graduationYear',
+              'satTotal', 'satRw', 'satMath', 'actScore', 'engTest', 'engScore',
+              'primaryCountry', 'otherCountries', 'countries',
+              'dob', 'gender', 'nationality', 'cityCountry', 'passportStatus', 'passportExpiry',
+              'studentAvailability', 'major1', 'major2', 'targetDegree', 'targetCountry', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if isAdmin() && studentId is string && studentId.size() >= 1 && studentId.size() <= 128;
     }
 
     match /portal_settings/{settingId} {
-      allow get: if isPortalAuthenticated() && isValidId(settingId) && (isAdmin() || isActiveStaff());
+      allow get: if isPortalAuthenticated() && isValidId(settingId) && (isAdmin() || isActiveStaff() || settingId == 'student_tab_visibility' || settingId == 'platform_config');
       allow list: if hasGlobalStaffAccess();
       allow create, update: if isAdmin() && isValidId(settingId) && isValidPortalSetting(incoming()) && incoming().id == settingId;
       allow delete: if isBootstrappedAdmin() && isValidId(settingId);
