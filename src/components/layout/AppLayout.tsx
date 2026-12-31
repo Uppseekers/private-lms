@@ -1366,7 +1366,7 @@ export default function AppLayout() {
         )}
 
         {/* Content View Container */}
-        <div className="flex-1 overflow-y-auto overflow-x-auto scroll-touch p-3.5 sm:p-6 lg:p-8 flex flex-col gap-5 sm:gap-8 bg-slate-50">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 sm:p-6 lg:p-8 flex flex-col gap-5 sm:gap-8 bg-slate-50 w-full max-w-full min-w-0">
           {notifPermission === 'default' && !notifPromptDismissed && (
             <div className="rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div className="flex items-center gap-3 min-w-0">
