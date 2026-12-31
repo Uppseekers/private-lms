@@ -128,6 +128,79 @@ export default function AppLayout() {
   const [logoImgError, setLogoImgError] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
+  // Real-time Browser / PWA Notification Permission & Live Dispatch
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
+  const [notifPromptDismissed, setNotifPromptDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('uppseekers_notif_prompt_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const seenAppNotifIdsRef = useRef<Set<string> | null>(null);
+
+  const handleEnableBrowserNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+      if (result === 'granted') {
+        const title = `${portalBranding.portalName || 'Always Look Up'} Alerts Enabled`;
+        const body = 'You will now receive real-time notifications for tasks, sessions, and mentor messages.';
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) => reg.showNotification(title, { body, icon: '/favicon.svg', badge: '/favicon.svg', data: { url: location.pathname } }))
+            .catch(() => {
+              new Notification(title, { body, icon: '/favicon.svg' });
+            });
+        } else {
+          new Notification(title, { body, icon: '/favicon.svg' });
+        }
+      }
+    } catch {
+      // Ignore permission request errors
+    }
+  };
+
+  useEffect(() => {
+    if (!appNotifications) return;
+    if (seenAppNotifIdsRef.current === null) {
+      seenAppNotifIdsRef.current = new Set(appNotifications.map((n) => n.id));
+      return;
+    }
+    const newlyArrived = appNotifications.filter(
+      (n) => !n.isRead && !seenAppNotifIdsRef.current!.has(n.id)
+    );
+    appNotifications.forEach((n) => seenAppNotifIdsRef.current!.add(n.id));
+
+    if (newlyArrived.length > 0 && notifPermission === 'granted' && typeof window !== 'undefined' && 'Notification' in window) {
+      newlyArrived.slice(0, 3).forEach((n) => {
+        const title = n.title || 'New Portal Update';
+        const body = n.message || 'Open the portal to view details.';
+        const url = n.link || '/';
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) =>
+              reg.showNotification(title, {
+                body,
+                icon: '/favicon.svg',
+                badge: '/favicon.svg',
+                tag: `notif-${n.id}`,
+                data: { url },
+              })
+            )
+            .catch(() => {
+              new Notification(title, { body, icon: '/favicon.svg', tag: `notif-${n.id}` });
+            });
+        } else {
+          new Notification(title, { body, icon: '/favicon.svg', tag: `notif-${n.id}` });
+        }
+      });
+    }
+  }, [appNotifications, notifPermission]);
+
   useEffect(() => {
     setLogoImgError(false);
   }, [portalBranding.logoUrl]);
@@ -882,6 +955,15 @@ export default function AppLayout() {
                         </span>
                       )}
                     </div>
+                    {notifPermission === 'default' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleEnableBrowserNotifications()}
+                        className="text-[11px] bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-2.5 py-1 rounded-lg transition-colors"
+                      >
+                        Allow Live Alerts
+                      </button>
+                    )}
                     {unreadCount > 0 && (
                       <button 
                         onClick={markAllAsRead}
@@ -1285,6 +1367,42 @@ export default function AppLayout() {
 
         {/* Content View Container */}
         <div className="flex-1 overflow-y-auto overflow-x-auto scroll-touch p-3.5 sm:p-6 lg:p-8 flex flex-col gap-5 sm:gap-8 bg-slate-50">
+          {notifPermission === 'default' && !notifPromptDismissed && (
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900">
+                    Get Real-Time App Notifications
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Allow alerts for mentor replies, scheduled sessions, and task updates.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifPromptDismissed(true);
+                    try { window.localStorage.setItem('uppseekers_notif_prompt_dismissed', '1'); } catch {}
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-indigo-100/70 transition-colors"
+                >
+                  Not Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEnableBrowserNotifications()}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors"
+                >
+                  Allow Notifications
+                </button>
+              </div>
+            </div>
+          )}
           {firestoreStatus === 'permission-denied' && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-start gap-2.5 shadow-2xs shrink-0">
               <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
