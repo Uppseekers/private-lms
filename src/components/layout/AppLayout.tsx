@@ -641,7 +641,7 @@ export default function AppLayout() {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900 font-sans overflow-hidden">
+    <div className="flex h-[100dvh] bg-slate-50 text-slate-900 font-sans overflow-hidden">
       {/* Desktop Sidebar */}
       <aside className="w-64 bg-white border-r border-slate-200 hidden lg:flex flex-col transition-all duration-300 shrink-0">
         <div className="p-6 flex items-center gap-3">
@@ -796,7 +796,7 @@ export default function AppLayout() {
       {/* Main content area */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Navigation Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between shrink-0 gap-2">
+        <header className="min-h-16 safe-top bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between shrink-0 gap-2">
           <div className="flex items-center gap-3 min-w-0">
             {/* Mobile Hamburger Toggle */}
             <button 
@@ -1284,7 +1284,7 @@ export default function AppLayout() {
         )}
 
         {/* Content View Container */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-6 sm:gap-8 bg-slate-50">
+        <div className="flex-1 overflow-y-auto scroll-touch p-4 sm:p-6 lg:p-8 flex flex-col gap-6 sm:gap-8 bg-slate-50">
           {firestoreStatus === 'permission-denied' && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-start gap-2.5 shadow-2xs shrink-0">
               <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -1327,14 +1327,41 @@ export default function AppLayout() {
           )}
         </div>
         
-        {/* Bottom Status Bar */}
-        <footer className="h-9 bg-white border-t border-slate-200 px-4 sm:px-8 flex items-center justify-between text-[10px] uppercase tracking-widest font-bold text-slate-400 shrink-0">
+        {/* Desktop Bottom Status Bar */}
+        <footer className="hidden lg:flex h-9 bg-white border-t border-slate-200 px-4 sm:px-8 items-center justify-between text-[10px] uppercase tracking-widest font-bold text-slate-400 shrink-0">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 bg-emerald-500 rounded-full shadow-2xs"></span> System operational</span>
             <span className="hidden sm:inline">Server: production-v1</span>
           </div>
-          <div>Uppseekers v2.5.0</div>
+          <div>{portalBranding.portalName || 'Always Look Up'}</div>
         </footer>
+
+        {/* Mobile Native-App Bottom Tab Bar */}
+        <nav className="lg:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 pb-1.5 safe-bottom flex items-center justify-around shrink-0 z-30">
+          {navigation.slice(0, 4).map((item) => (
+            <NavLink
+              key={item.href}
+              to={item.href}
+              className={({ isActive }) =>
+                cn(
+                  'flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl min-w-[60px] transition-colors',
+                  isActive ? 'text-indigo-600' : 'text-slate-500 hover:text-slate-900'
+                )
+              }
+            >
+              <item.icon className="w-5 h-5" />
+              <span className="text-[10px] font-semibold truncate max-w-[64px]">{item.name}</span>
+            </NavLink>
+          ))}
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(true)}
+            className="flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl min-w-[60px] text-slate-500 hover:text-slate-900 transition-colors"
+          >
+            <Menu className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">More</span>
+          </button>
+        </nav>
 
         {/* Google Sheets Sync & Backup Modal */}
         <GoogleSheetsSyncModal 
