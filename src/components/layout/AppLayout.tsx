@@ -1284,7 +1284,7 @@ export default function AppLayout() {
         )}
 
         {/* Content View Container */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 sm:p-6 lg:p-8 flex flex-col gap-5 sm:gap-8 bg-slate-50 max-w-full">
+        <div className="flex-1 overflow-y-auto overflow-x-auto scroll-touch p-3.5 sm:p-6 lg:p-8 flex flex-col gap-5 sm:gap-8 bg-slate-50">
           {firestoreStatus === 'permission-denied' && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-start gap-2.5 shadow-2xs shrink-0">
               <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
