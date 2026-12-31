@@ -290,7 +290,7 @@ export function GlobalMentorMap({
   const arcPath = `M ${origX.toFixed(1)} ${origY.toFixed(1)} Q ${midX.toFixed(1)} ${midY.toFixed(1)} ${destX.toFixed(1)} ${destY.toFixed(1)}`;
 
   return (
-    <div className="relative rounded-2xl overflow-hidden bg-[#0B1120] border border-slate-800 shadow-2xl text-white flex flex-col justify-between min-h-[430px] lg:min-h-[540px]">
+    <div className="relative rounded-2xl overflow-hidden bg-[#0B1120] border border-slate-800 shadow-2xl text-white flex flex-col justify-between min-h-[260px] sm:min-h-[380px] lg:min-h-[540px]">
       {/* Top Proton-style HUD */}
       <div className="relative z-10 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-[#0B1120]/85 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
@@ -328,12 +328,19 @@ export function GlobalMentorMap({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-400 hidden sm:block">
               {connectionState === 'connected'
                 ? `${mentorName || 'Verified Mentor'} • ${activeHub.city}`
                 : connectionState === 'connecting'
                 ? connectingMessages[connectingStep]
                 : 'Select a destination country on the map to connect directly'}
+            </p>
+            <p className="text-[11px] text-slate-400 sm:hidden">
+              {connectionState === 'connected'
+                ? `${mentorName || 'Mentor'} • ${activeHub.shortCode}`
+                : connectionState === 'connecting'
+                ? 'Matching mentor...'
+                : 'Tap a country pin'}
             </p>
           </div>
         </div>
@@ -365,7 +372,7 @@ export function GlobalMentorMap({
 
         <svg
           viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
-          className="w-full h-auto max-h-[360px] drop-shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
+          className="w-full h-auto max-h-[200px] sm:max-h-[320px] lg:max-h-[360px] drop-shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
           role="img"
           aria-label="Interactive Global Mentor World Map"
         >

@@ -203,33 +203,40 @@ export function StudentMentorChat() {
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-12">
       {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 sm:p-7 rounded-2xl text-white shadow-xl border border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-4 sm:p-7 rounded-2xl text-white shadow-xl border border-slate-800">
         <div>
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold mb-2">
-            <Sparkles className="w-3.5 h-3.5" /> First 15 Minutes Free • Direct International Mentor
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold mb-1.5">
+            <Sparkles className="w-3 h-3" />
+            <span className="sm:hidden">First 15m Free</span>
+            <span className="hidden sm:inline">First 15 Minutes Free • Direct International Mentor</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Global Mentor Connect</h1>
-          <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl">
+          <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight">Global Mentor Connect</h1>
+          <p className="hidden sm:block text-slate-300 text-sm mt-1 max-w-2xl">
             Pick your destination country on the live world map, choose a time slot, and connect directly with an international mentor.
           </p>
         </div>
-        <div className="flex items-center gap-4 shrink-0">
-          <div className="bg-white/10 backdrop-blur-md px-5 py-3 rounded-xl border border-white/15 text-right">
-            <p className="text-[10px] uppercase font-bold tracking-wider text-indigo-200">Monthly Allowance</p>
-            <div className="flex items-baseline gap-1.5 justify-end mt-0.5">
-              <span className="text-2xl font-extrabold">{Math.max(0, allocatedMins - usedMins)}</span>
-              <span className="text-xs text-indigo-200">/ {allocatedMins} mins free</span>
+        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+          <div className="bg-white/10 backdrop-blur-md px-4 py-2 sm:px-5 sm:py-3 rounded-xl border border-white/15 text-left sm:text-right">
+            <p className="text-[10px] uppercase font-bold tracking-wider text-indigo-200">
+              <span className="sm:hidden">Free Allowance</span>
+              <span className="hidden sm:inline">Monthly Allowance</span>
+            </p>
+            <div className="flex items-baseline gap-1.5 sm:justify-end mt-0.5">
+              <span className="text-xl sm:text-2xl font-extrabold">{Math.max(0, allocatedMins - usedMins)}</span>
+              <span className="text-xs text-indigo-200">/ {allocatedMins}m</span>
             </div>
             {isBorrowed && (
-              <p className="text-[10px] text-amber-300 mt-0.5 font-medium">Borrowed 15m from next month</p>
+              <p className="text-[10px] text-amber-300 mt-0.5 font-medium">Borrowed 15m</p>
             )}
           </div>
           {activeSession && (
             <Button
               onClick={() => setActiveSessionId(null)}
-              className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold h-10 px-4 shadow-lg"
+              className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold h-10 px-3 sm:px-4 shadow-lg"
             >
-              <Plus className="w-4 h-4 mr-1.5" /> New Connection
+              <Plus className="w-4 h-4 mr-1" />
+              <span className="sm:hidden">New</span>
+              <span className="hidden sm:inline">New Connection</span>
             </Button>
           )}
         </div>
@@ -380,19 +387,20 @@ export function StudentMentorChat() {
               </div>
             </Card>
           ) : (
-            <Card className="flex-1 min-h-[430px] lg:h-[540px] flex flex-col justify-between border border-slate-200 shadow-lg overflow-hidden">
-              <CardHeader className="bg-slate-50 border-b border-slate-200 py-4 px-5">
-                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-indigo-600" />
-                  Connect to a Country Mentor
+            <Card className="flex-1 min-h-[360px] lg:h-[540px] flex flex-col justify-between border border-slate-200 shadow-lg overflow-hidden">
+              <CardHeader className="bg-slate-50 border-b border-slate-200 py-3.5 px-4 sm:py-4 sm:px-5">
+                <CardTitle className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span className="sm:hidden">Book Mentor</span>
+                  <span className="hidden sm:inline">Connect to a Country Mentor</span>
                 </CardTitle>
-                <CardDescription className="text-xs text-slate-500">
+                <CardDescription className="hidden sm:block text-xs text-slate-500">
                   Select your target study destination & preferred slot. Your first 15 minutes are completely free.
                 </CardDescription>
               </CardHeader>
 
-              <form onSubmit={handleRequestChat} className="flex-1 flex flex-col justify-between p-5 space-y-4 overflow-y-auto">
-                <div className="space-y-4">
+              <form onSubmit={handleRequestChat} className="flex-1 flex flex-col justify-between p-4 sm:p-5 space-y-3.5 sm:space-y-4 overflow-y-auto">
+                <div className="space-y-3.5 sm:space-y-4">
                   {requestError && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0" />
@@ -402,7 +410,8 @@ export function StudentMentorChat() {
 
                   <div>
                     <label className="text-xs font-bold text-slate-700 block mb-2">
-                      1. Choose Destination Country (or click on map)
+                      <span className="sm:hidden">Destination</span>
+                      <span className="hidden sm:inline">1. Choose Destination Country (or click on map)</span>
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {COUNTRY_HUBS.map((hub) => {
@@ -413,16 +422,16 @@ export function StudentMentorChat() {
                             type="button"
                             onClick={() => setTargetCountry(hub.name)}
                             className={cn(
-                              'flex items-center gap-2 p-2.5 rounded-xl border text-left transition-all',
+                              'flex items-center gap-2 p-2 sm:p-2.5 rounded-xl border text-left transition-all',
                               active
                                 ? 'bg-indigo-50 border-indigo-500 text-indigo-900 shadow-xs ring-1 ring-indigo-500/30'
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                             )}
                           >
-                            <span className="text-base">{hub.flag}</span>
+                            <span className="text-base shrink-0">{hub.flag}</span>
                             <div className="min-w-0">
                               <div className="text-xs font-bold truncate">{hub.name.split(' (')[0]}</div>
-                              <div className="text-[10px] text-slate-500 truncate">{hub.city}</div>
+                              <div className="hidden sm:block text-[10px] text-slate-500 truncate">{hub.city}</div>
                             </div>
                           </button>
                         );
@@ -432,7 +441,10 @@ export function StudentMentorChat() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1.5">2. Preferred Day</label>
+                      <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                        <span className="sm:hidden">Day</span>
+                        <span className="hidden sm:inline">2. Preferred Day</span>
+                      </label>
                       <div className="grid grid-cols-2 gap-1.5">
                         {(['Today', 'Tomorrow'] as const).map((day) => (
                           <button
@@ -453,7 +465,10 @@ export function StudentMentorChat() {
                     </div>
 
                     <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1.5">3. Time Slot</label>
+                      <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                        <span className="sm:hidden">Slot</span>
+                        <span className="hidden sm:inline">3. Time Slot</span>
+                      </label>
                       <select
                         value={timeSlot}
                         onChange={(e) => setTimeSlot(e.target.value as any)}
@@ -486,7 +501,14 @@ export function StudentMentorChat() {
                     disabled={isSubmitting}
                     className="w-full bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-700 hover:to-emerald-700 text-white font-bold py-2.5 shadow-md"
                   >
-                    {isSubmitting ? 'Routing Connection...' : 'Connect with Country Mentor (First 15m Free)'}
+                    {isSubmitting ? (
+                      'Routing...'
+                    ) : (
+                      <>
+                        <span className="sm:hidden">Connect (15m Free)</span>
+                        <span className="hidden sm:inline">Connect with Country Mentor (First 15m Free)</span>
+                      </>
+                    )}
                   </Button>
                 </div>
               </form>
