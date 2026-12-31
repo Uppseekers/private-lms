@@ -2,11 +2,35 @@
 
 @layer base {
   html,
-  body {
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: hidden;
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
     touch-action: manipulation;
+  }
+
+  main,
+  section,
+  article,
+  aside,
+  header,
+  footer {
+    min-width: 0;
+  }
+
+  p,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  li,
+  label {
+    overflow-wrap: anywhere;
   }
 
   /* Prevent iOS Safari from auto-zooming on input focus */
@@ -15,8 +39,16 @@
     select,
     textarea {
       font-size: 16px;
+      max-width: 100%;
     }
   }
+}
+
+/* Keep wide tables/scroll containers bounded inside their card */
+.overflow-x-auto {
+  max-width: 100%;
+  min-width: 0;
+  -webkit-overflow-scrolling: touch;
 }
 
 .safe-top {

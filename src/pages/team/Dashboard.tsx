@@ -949,8 +949,8 @@ export default function TeamDashboard() {
         </div>
 
         {/* List View Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm whitespace-nowrap">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
               <tr>
                 <th className="px-6 py-4">Meeting Name</th>
