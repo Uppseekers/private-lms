@@ -44,6 +44,20 @@
   }
 }
 
+/* Force flex & grid children to shrink and wrap text cleanly on mobile/tablet */
+@media (max-width: 1023px) {
+  .grid > *,
+  .flex > * {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  .whitespace-nowrap:not(th):not(td) {
+    white-space: normal !important;
+  }
+}
+
 /* Keep wide tables/scroll containers bounded inside their card */
 .overflow-x-auto {
   max-width: 100%;
