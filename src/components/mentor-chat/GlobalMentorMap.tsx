@@ -229,13 +229,16 @@ export function GlobalMentorMap({
       .filter((f: any) => f.path);
   }, []);
 
-  const activeHub =
-    COUNTRY_HUBS.find(
-      (h) =>
-        h.name.toLowerCase() === selectedCountry.toLowerCase() ||
-        selectedCountry.toLowerCase().includes(h.shortCode.toLowerCase()) ||
-        selectedCountry.toLowerCase().includes(h.name.split(' ')[0].toLowerCase())
-    ) || COUNTRY_HUBS[0];
+  const activeHub = useMemo(() => {
+    const q = (selectedCountry || '').trim().toLowerCase();
+    if (!q) return COUNTRY_HUBS[0];
+    return (
+      COUNTRY_HUBS.find((h) => h.name.toLowerCase() === q) ||
+      COUNTRY_HUBS.find((h) => q.includes(h.name.split(' (')[0].toLowerCase())) ||
+      COUNTRY_HUBS.find((h) => new RegExp(`\\b${h.shortCode.toLowerCase()}\\b`).test(q)) ||
+      COUNTRY_HUBS[0]
+    );
+  }, [selectedCountry]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
