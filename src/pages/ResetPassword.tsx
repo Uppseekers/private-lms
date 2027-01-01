@@ -11,7 +11,8 @@ import {
   Eye,
   EyeOff,
   ShieldCheck,
-  Shield,
+  Mail,
+  CheckCircle2,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import {
@@ -26,24 +27,29 @@ export default function ResetPassword() {
 
   const urlMode = searchParams.get('mode') || '';
   const urlOobCode = searchParams.get('oobCode') || '';
+  const urlToken = searchParams.get('token') || '';
   const urlEmail = searchParams.get('email') || '';
 
-  const [step, setStep] = useState<'info' | 'verify_and_set' | 'success'>(
-    urlMode === 'resetPassword' && urlOobCode ? 'verify_and_set' : 'info'
+  const [step, setStep] = useState<'request' | 'verify_and_set' | 'success'>(
+    (urlMode === 'resetPassword' && urlOobCode) || urlToken ? 'verify_and_set' : 'request'
   );
 
   const [email, setEmail] = useState(urlEmail);
   const [oobCode, setOobCode] = useState(urlOobCode);
+  const [resetToken, setResetToken] = useState(urlToken);
+  const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoNotice, setInfoNotice] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
     if (urlEmail) setEmail(urlEmail);
     if (urlOobCode) setOobCode(urlOobCode);
+    if (urlToken) setResetToken(urlToken);
 
     const handleActionLink = async () => {
       if (!urlOobCode) return;
@@ -68,7 +74,7 @@ export default function ResetPassword() {
           setStep('verify_and_set');
         } catch (err: any) {
           setError(err?.message || 'Password reset link is invalid or expired.');
-          setStep('info');
+          setStep('request');
         } finally {
           setLoading(false);
         }
@@ -76,7 +82,52 @@ export default function ResetPassword() {
     };
 
     void handleActionLink();
-  }, [urlMode, urlOobCode, urlEmail]);
+  }, [urlMode, urlOobCode, urlToken, urlEmail]);
+
+  const handleRequestEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setInfoNotice('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Invalid email ID. Please enter a valid email address.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/request-password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      const text = await res.text();
+      let data: any = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        // non-JSON response
+      }
+
+      if (!res.ok || !data?.success) {
+        setError(
+          data?.error ||
+            'Invalid email ID. Only users added by a Category Manager or Admin can use Forgot Password.'
+        );
+        return;
+      }
+
+      setInfoNotice(
+        data.message ||
+          `A password reset email has been sent from noreply@uppseekers.com to ${cleanEmail}.`
+      );
+      setStep('verify_and_set');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to send reset email right now.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleConfirmReset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,18 +141,48 @@ export default function ResetPassword() {
       setError('Passwords do not match.');
       return;
     }
-    if (!oobCode) {
-      setError('Missing password reset verification code.');
-      return;
-    }
 
     setLoading(true);
     try {
-      await confirmPasswordReset(auth, oobCode, newPassword);
-      setSuccessMsg('Your password has been successfully updated in Firebase Authentication.');
+      if (oobCode) {
+        await confirmPasswordReset(auth, oobCode, newPassword);
+        setSuccessMsg('Your password has been successfully updated in Firebase Authentication.');
+        setStep('success');
+        return;
+      }
+
+      if (!code.trim() && !resetToken.trim()) {
+        setError('Please enter the 6-digit verification code sent from noreply@uppseekers.com.');
+        return;
+      }
+
+      const res = await fetch('/api/auth/complete-password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          code: code.trim(),
+          token: resetToken.trim(),
+          newPassword,
+        }),
+      });
+      const text = await res.text();
+      let data: any = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        // ignore
+      }
+
+      if (!res.ok || !data?.success) {
+        setError(data?.error || 'Invalid or expired verification code. Please try again.');
+        return;
+      }
+
+      setSuccessMsg(data.message || 'Your password has been updated. You can now sign in.');
       setStep('success');
     } catch (err: any) {
-      setError(err?.message || 'Failed to update password. The reset link may have expired.');
+      setError(err?.message || 'Failed to update password. The reset link or code may have expired.');
     } finally {
       setLoading(false);
     }
@@ -122,15 +203,16 @@ export default function ResetPassword() {
           </Link>
         </div>
 
-        {step === 'info' && (
+        {step === 'request' && (
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="text-center pb-3">
               <div className="mx-auto w-10 h-10 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mb-2">
-                <Shield className="w-5 h-5" />
+                <Mail className="w-5 h-5" />
               </div>
-              <CardTitle className="text-xl text-slate-800">Direct Password Management</CardTitle>
+              <CardTitle className="text-xl text-slate-800">Forgot Password</CardTitle>
               <p className="text-sm text-slate-500 mt-1">
-                Automated password reset emails are disabled on this portal.
+                Enter your registered email to receive a reset link &amp; code from{' '}
+                <span className="font-semibold text-slate-700">noreply@uppseekers.com</span>.
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -141,22 +223,38 @@ export default function ResetPassword() {
                 </div>
               )}
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs text-slate-700 leading-relaxed">
-                <p>
-                  <strong>Already signed in?</strong> Change your password directly inside your <strong>Profile</strong> page or the top-right account menu—no email verification links needed.
-                </p>
-                <p>
-                  <strong>Locked out of your account?</strong> Contact your <strong>Category Manager</strong> or <strong>System Administrator</strong> to set a new password directly from the Student Database.
-                </p>
-              </div>
+              <form onSubmit={handleRequestEmail} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Registered Email Address
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@uppseekers.com"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
 
-              <Button
-                onClick={() => navigate('/login')}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 flex items-center justify-center gap-2"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Return to Sign In
-              </Button>
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5"
+                >
+                  {loading ? 'Sending Reset Email...' : 'Send Password Reset Email'}
+                </Button>
+              </form>
+
+              <div className="text-center pt-1">
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Back to Sign In
+                </Link>
+              </div>
             </CardContent>
           </Card>
         )}
@@ -169,18 +267,41 @@ export default function ResetPassword() {
               </div>
               <CardTitle className="text-xl text-slate-800">Set New Password</CardTitle>
               <p className="text-sm text-slate-500 mt-1">
-                {email ? `Updating password for ${email}` : 'Choose a strong new password for your account.'}
+                {email ? `Updating password for ${email}` : 'Enter your verification code and new password.'}
               </p>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {infoNotice && (
+                <div className="bg-emerald-50 text-emerald-800 text-xs p-3 rounded-lg border border-emerald-200 flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600" />
+                  <span>{infoNotice}</span>
+                </div>
+              )}
+
               {error && (
-                <div className="mb-4 bg-red-50 text-red-600 text-sm p-3 rounded-lg border border-red-100 flex items-start gap-2">
+                <div className="bg-red-50 text-red-600 text-sm p-3 rounded-lg border border-red-100 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
 
               <form onSubmit={handleConfirmReset} className="space-y-4">
+                {!oobCode && !resetToken && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      6-Digit Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Enter 6-digit code from email"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm tracking-widest font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">
                     New Password
@@ -227,6 +348,19 @@ export default function ResetPassword() {
                   {loading ? 'Saving New Password...' : 'Save New Password'}
                 </Button>
               </form>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setStep('request');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Try another email
+                </button>
+              </div>
             </CardContent>
           </Card>
         )}

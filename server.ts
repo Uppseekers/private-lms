@@ -1790,15 +1790,158 @@ function createExpressApp(options?: {
     }
   });
 
-  // Automated outbound password-reset emails are strictly disabled.
-  // Password updates are performed directly in-app by Admins/Managers or authenticated users.
-  app.post("/api/auth/request-password-reset", async (_req, res) => {
+  // Check whether an email belongs to an added portal user (Admin/Category Manager added staff or student)
+  async function isAddedPortalUser(cleanEmail: string): Promise<{ allowed: boolean; name?: string; role?: string }> {
+    if (!cleanEmail) return { allowed: false };
+    if (cleanEmail === 'uppseekers@gmail.com') {
+      return { allowed: true, name: 'System Admin', role: 'SYSTEM_ADMIN' };
+    }
+
+    // 1. Check Firestore staff / staff_directory / students when Admin SDK is active
+    if (hasAdminServiceAccount()) {
+      try {
+        const dirSnap = await adminDb.collection('staff_directory').doc(normEmailKey(cleanEmail)).get();
+        if (dirSnap.exists) {
+          const d = dirSnap.data() || {};
+          return { allowed: true, name: d.name || cleanEmail.split('@')[0], role: d.role || 'STAFF' };
+        }
+        const staffSnap = await adminDb.collection('staff').where('email', '==', cleanEmail).limit(1).get();
+        if (!staffSnap.empty) {
+          const d = staffSnap.docs[0].data() || {};
+          return { allowed: true, name: d.name || cleanEmail.split('@')[0], role: d.role || 'STAFF' };
+        }
+        const stuSnap = await adminDb.collection('students').where('email', '==', cleanEmail).limit(1).get();
+        if (!stuSnap.empty) {
+          const d = stuSnap.docs[0].data() || {};
+          return { allowed: true, name: d.name || cleanEmail.split('@')[0], role: 'STUDENT' };
+        }
+      } catch {
+        // Fall through to SQL/KV checks
+      }
+    }
+
+    // 2. Check PostgreSQL users table
+    if (hasSqlEnv()) {
+      const allUsers = await readAllUsersSafe();
+      const found = allUsers.find((u) => normEmail(u?.email) === cleanEmail && !isSysKvUid(u?.uid));
+      if (found) {
+        return { allowed: true, name: found.name || cleanEmail.split('@')[0], role: found.role || 'STUDENT' };
+      }
+    }
+
+    // 3. Check KV mirrors (portal_staff_mirror & portal_students_mirror)
+    const [kvStaff, kvStudents] = await Promise.all([
+      sysKvGet<any[]>("portal_staff_mirror", []),
+      sysKvGet<any[]>("portal_students_mirror", []),
+    ]);
+    const staffMatch = (kvStaff || []).find((s) => normEmail(s?.email) === cleanEmail);
+    if (staffMatch) {
+      return { allowed: true, name: staffMatch.name || cleanEmail.split('@')[0], role: staffMatch.role || 'STAFF' };
+    }
+    const stuMatch = (kvStudents || []).find((s) => normEmail(s?.email) === cleanEmail);
+    if (stuMatch) {
+      return { allowed: true, name: stuMatch.name || cleanEmail.split('@')[0], role: 'STUDENT' };
+    }
+
+    return { allowed: false };
+  }
+
+  // Request Password Reset Email via noreply@uppseekers.com (restricted to users added by Admin / Category Manager)
+  app.post("/api/auth/request-password-reset", async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.status(410).json({
-      success: false,
-      disabled: true,
-      error: "Automated password reset emails are disabled. Please change your password directly inside your portal profile or ask your Category Manager / Admin to update it directly.",
-    });
+    try {
+      const cleanEmail = normEmail(req.body?.email);
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid email ID. Please enter a valid email address.",
+        });
+      }
+
+      const portalCheck = await isAddedPortalUser(cleanEmail);
+      if (!portalCheck.allowed) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid email ID. Only users added by a Category Manager or Admin can use Forgot Password.",
+        });
+      }
+
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const token = crypto.randomBytes(24).toString('hex');
+      const expiresAt = Date.now() + 30 * 60 * 1000; // 30 minutes
+      const item: PasswordResetItem = {
+        token,
+        code,
+        email: cleanEmail,
+        expiresAt,
+      };
+
+      passwordResetStore.set(token, item);
+      passwordResetStore.set(`code_${cleanEmail}_${code}`, item);
+      await sysKvSet(`pwd_reset_code_${normEmailKey(cleanEmail)}`, item).catch(() => {});
+
+      const origin = String(
+        process.env.APP_URL ||
+          req.headers.origin ||
+          `${req.protocol}://${req.get('host') || 'localhost:3000'}`
+      ).replace(/\/+$/, '');
+
+      let resetLink = `${origin}/reset-password?email=${encodeURIComponent(cleanEmail)}&token=${encodeURIComponent(token)}`;
+      if (hasAdminServiceAccount()) {
+        try {
+          resetLink = await adminAuth.generatePasswordResetLink(cleanEmail, {
+            url: `${origin}/reset-password`,
+          });
+        } catch {
+          // Fallback to code-based reset link if user isn't in Firebase Auth yet
+        }
+      }
+
+      const fromAddress = process.env.SMTP_FROM || 'Uppseekers Portal <noreply@uppseekers.com>';
+      const hasSmtp = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+      const transporter = await getMailTransporter();
+
+      const mailPayload = {
+        from: fromAddress,
+        to: cleanEmail,
+        subject: 'Reset Your Uppseekers Portal Password',
+        text: `Hi ${portalCheck.name || 'there'},\n\nWe received a request to reset your Uppseekers Portal password.\n\nYour 6-digit verification code is: ${code}\n\nOr reset directly via this link: ${resetLink}\n\nThis code expires in 30 minutes. If you did not request this, please ignore this email.\n\n— Uppseekers Portal`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px;">
+            <h2 style="color: #1e293b; margin-top: 0;">Reset Your Password</h2>
+            <p style="color: #475569; font-size: 14px;">Hi ${portalCheck.name || 'there'},</p>
+            <p style="color: #475569; font-size: 14px;">Use the verification code below to reset your Uppseekers Portal password:</p>
+            <div style="background: #f1f5f9; border-radius: 8px; padding: 14px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 6px; color: #312e81; margin: 18px 0;">
+              ${code}
+            </div>
+            <p style="text-align: center; margin: 20px 0;">
+              <a href="${resetLink}" style="background: #4f46e5; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Reset Password</a>
+            </p>
+            <p style="color: #64748b; font-size: 12px;">This code expires in 30 minutes. Sent from noreply@uppseekers.com.</p>
+          </div>
+        `,
+      };
+
+      // Dispatch email in background so HTTP response never hangs
+      void transporter.sendMail(mailPayload).catch((mailErr: any) => {
+        console.error('[Password Reset Mail Error]', mailErr?.message || mailErr);
+      });
+
+      return res.json({
+        success: true,
+        from: 'noreply@uppseekers.com',
+        smtpConfigured: hasSmtp,
+        message: hasSmtp
+          ? `A password reset email has been sent from noreply@uppseekers.com to ${cleanEmail}.`
+          : `Reset request verified for ${cleanEmail} (noreply@uppseekers.com). Note: SMTP credentials are not configured on this server yet.`,
+      });
+    } catch (err: any) {
+      console.error('Error in /api/auth/request-password-reset:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Unable to process password reset request right now.',
+      });
+    }
   });
 
   // Verify Reset Code or Token
@@ -1844,17 +1987,17 @@ function createExpressApp(options?: {
         return;
       }
 
+      const cleanEmailLower = (email || '').toLowerCase().trim();
       let found: PasswordResetItem | undefined;
       if (token && passwordResetStore.has(token)) {
         found = passwordResetStore.get(token);
-      } else if (code && email) {
-        const cleanEmail = email.toLowerCase().trim();
-        const codeKey = `code_${cleanEmail}_${code.trim()}`;
+      } else if (code && cleanEmailLower) {
+        const codeKey = `code_${cleanEmailLower}_${code.trim()}`;
         if (passwordResetStore.has(codeKey)) {
           found = passwordResetStore.get(codeKey);
         } else {
           for (const item of passwordResetStore.values()) {
-            if (item.code === code.trim() && item.email === cleanEmail) {
+            if (item.code === code.trim() && item.email === cleanEmailLower) {
               found = item;
               break;
             }
@@ -1862,20 +2005,46 @@ function createExpressApp(options?: {
         }
       }
 
-      const targetEmail = (found ? found.email : (email || '')).toLowerCase().trim();
-      if (!targetEmail) {
-        res.status(400).json({ error: "Invalid request. Email is missing." });
+      if (!found && cleanEmailLower) {
+        const kvItem = await sysKvGet<PasswordResetItem | null>(`pwd_reset_code_${normEmailKey(cleanEmailLower)}`, null);
+        if (kvItem && ((token && kvItem.token === token) || (code && kvItem.code === code.trim()))) {
+          found = kvItem;
+        }
+      }
+
+      const targetEmail = (found ? found.email : cleanEmailLower).toLowerCase().trim();
+      if (!targetEmail || !found) {
+        res.status(400).json({ error: "Invalid or expired verification code. Please request a new reset email." });
         return;
       }
 
       // If token/code expired
-      if (found && Date.now() > found.expiresAt) {
+      if (Date.now() > found.expiresAt) {
         res.status(400).json({ error: "Password reset link has expired. Please request a new one." });
         return;
       }
 
-      // Update in PostgreSQL users table + KV password vault
+      // Update in Firebase Auth if Admin SDK is configured
       const cleanResetPassword = newPassword.trim();
+      if (hasAdminServiceAccount()) {
+        try {
+          const existingFb = await adminAuth.getUserByEmail(targetEmail);
+          await adminAuth.updateUser(existingFb.uid, {
+            password: cleanResetPassword,
+            emailVerified: true,
+          });
+        } catch (fbErr: any) {
+          if (fbErr?.code === 'auth/user-not-found') {
+            await adminAuth.createUser({
+              email: targetEmail,
+              password: cleanResetPassword,
+              emailVerified: true,
+            }).catch(() => {});
+          }
+        }
+      }
+
+      // Update in PostgreSQL users table + KV password vault
       await saveUserPasswordMirror(undefined, targetEmail, cleanResetPassword);
       await safeDbQuery(async () => {
         const matches = await findAllMatchingUsers(undefined, targetEmail);
